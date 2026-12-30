@@ -35,10 +35,23 @@ tap_text() {
 import re, sys
 xml = open(sys.argv[1], encoding='utf-8', errors='replace').read()
 needle = sys.argv[2]
-for m in re.finditer(r'(?:text|content-desc)="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
-    if needle in m.group(1):
-        print((int(m.group(2))+int(m.group(4)))//2, (int(m.group(3))+int(m.group(5)))//2)
-        break
+best = None
+for node in re.finditer(r'<node[^>]*>', xml):
+    n = node.group(0)
+    text = re.search(r'text="([^"]*)"', n)
+    desc = re.search(r'content-desc="([^"]*)"', n)
+    bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+    if not bounds:
+        continue
+    values = [text.group(1) if text else '', desc.group(1) if desc else '']
+    score = 2 if needle in values else (1 if any(needle in v for v in values) else 0)
+    if score and (best is None or score > best[0]):
+        x1, y1, x2, y2 = map(int, bounds.groups())
+        if x2 - x1 > 900 and y2 - y1 > 900:
+            continue
+        best = (score, (x1 + x2) // 2, (y1 + y2) // 2)
+if best:
+    print(best[1], best[2])
 PY
   read TAP_X TAP_Y < evidence/tap.txt
   echo "tap '$2' -> $TAP_X $TAP_Y"
@@ -159,7 +172,7 @@ sleep 2
 adb exec-out screencap -p > evidence/03-original-chat-typed.png
 dump_ui ui-03-typed.xml
 # Send button: content-desc Send/إرسال, else bottom corner opposite the field start.
-if ! tap_text evidence/ui-03-typed.xml "Send" && ! tap_text evidence/ui-03-typed.xml "إرسال"; then
+if ! tap_text evidence/ui-03-typed.xml "إرسال" && ! tap_text evidence/ui-03-typed.xml "Send"; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
   adb shell input tap $((W*8/100)) $((H*62/100))
