@@ -4,7 +4,7 @@
 #     Google button inside it - real screenshots + UI dump.
 #  2. Tap Google (Credential Manager picker / no-account status).
 #  3. Tap the blue next FAB: alert, no MTProto.
-#  4. Forced update: temporarily publish a test manifest (hokaVersion 3,
+#  4. Forced update: temporarily publish a test manifest (hokaVersion +1,
 #     x86_64 entry ONLY so arm64 phones are unaffected), relaunch and prove:
 #     install-permission dialog FIRST -> system settings -> grant ->
 #     forced dialog (back does not dismiss) -> tap تحديث -> in-app download
@@ -155,7 +155,7 @@ gh api -X PUT "repos/${REPO}/contents/updates/latest.json" \
 for i in $(seq 1 36); do
   V=$(gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
   echo "manifest hokaVersion=$V"
-  [ "$V" = "3" ] && break
+  [ "$V" = "4" ] && break
   sleep 10
 done
 
