@@ -1,17 +1,17 @@
 {
-  "hokaVersion": 2,
-  "versionName": "2.0-hoka",
-  "notesAr": "صفحة رقم الهاتف الأصلية من Telegram مع زر تسجيل الدخول بحساب Google داخلها، وتحديثات إجبارية داخل البرنامج نفسه.",
+  "hokaVersion": 3,
+  "versionName": "3.0-hoka",
+  "notesAr": "زر تسجيل الدخول بحساب Google الرسمي الأبيض بشعار Google الملون داخل صفحة رقم الهاتف الأصلية، ودخول وشات على خادم Hoka الحقيقي.",
   "apks": {
     "arm64-v8a": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v2/wickedgram-hoka-v2-arm64-v8a.apk",
-      "sha256": "3165ef7d062b2b6d97a07439e0defd74fe976a05fe490ebd30bfab148cf16e7c",
-      "size": 77821466
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v3/wickedgram-hoka-v3-arm64-v8a.apk",
+      "sha256": "5fd4152494a6b477961530b435b90999fd43738ce94fed81e8c57c8102d7b3a1",
+      "size": 77822522
     },
     "x86_64": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v2/wickedgram-hoka-v2-x86_64.apk",
-      "sha256": "38fa052c49d30d608b8483f1b04c1ad00c50c0ec4cfc9066843c962729133d26",
-      "size": 78399352
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v3/wickedgram-hoka-v3-x86_64.apk",
+      "sha256": "9ce3f956839df81f079b3499b79109f59ec5c6e87dddc5d38de92e64b73af262",
+      "size": 78400232
     }
   }
 }
