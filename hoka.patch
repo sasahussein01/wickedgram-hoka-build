@@ -1,0 +1,145 @@
+diff --git a/TMessagesProj/build.gradle b/TMessagesProj/build.gradle
+index 4bfba5184..4622d3b4a 100644
+--- a/TMessagesProj/build.gradle
++++ b/TMessagesProj/build.gradle
+@@ -432,6 +432,7 @@ dependencies {
+     implementation "androidx.work:work-runtime-ktx:2.12.0"
+     implementation "androidx.credentials:credentials:1.6.0"
+     implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
++    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
+ 
+     implementation "io.noties.markwon:core:4.6.2"
+     implementation "io.noties.markwon:ext-strikethrough:4.6.2"
+diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
+index 0ff9d2700..2d03f981e 100644
+--- a/TMessagesProj/src/main/AndroidManifest.xml
++++ b/TMessagesProj/src/main/AndroidManifest.xml
+@@ -130,6 +130,38 @@
+             android:name="com.exteragram.hook.runtime.HookInitProvider"
+             tools:node="remove" />
+ 
++        <!-- Hoka build: Supabase login (replaces the phone-number page) is the launcher.
++             Telegram LaunchActivity remains in the APK but is not reachable from the
++             launcher and MTProto is disabled in ApplicationLoader/ConnectionsManager. -->
++        <activity
++            android:name="org.telegram.messenger.hoka.HokaLoginActivity"
++            android:theme="@android:style/Theme.Material.Light.NoActionBar"
++            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
++            android:windowSoftInputMode="adjustResize"
++            android:launchMode="singleTask"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:scheme="wickedgram" android:host="login-callback" />
++            </intent-filter>
++        </activity>
++        <activity
++            android:name="org.telegram.messenger.hoka.HokaChatsActivity"
++            android:theme="@android:style/Theme.Material.Light.NoActionBar"
++            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
++            android:exported="false" />
++        <activity
++            android:name="org.telegram.messenger.hoka.HokaChatActivity"
++            android:theme="@android:style/Theme.Material.Light.NoActionBar"
++            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
++            android:windowSoftInputMode="adjustResize"
++            android:exported="false" />
+         <activity
+             android:name="org.telegram.ui.LaunchActivity"
+             android:theme="@style/Theme.TMessages.Start"
+@@ -139,9 +171,6 @@
+             android:launchMode="singleTask"
+             android:windowSoftInputMode="adjustResize"
+             android:exported="true">
+-            <intent-filter>
+-                <action android:name="android.intent.action.MAIN" />
+-            </intent-filter>
+             <intent-filter>
+                 <action android:name="android.intent.action.SEND"/>
+                 <category android:name="android.intent.category.DEFAULT"/>
+@@ -532,7 +561,7 @@
+             </intent-filter>
+         </receiver>
+ 
+-        <receiver android:name="com.exteragram.messenger.simulator.ActivitySimulatorReceiver" android:enabled="true" android:exported="false">
++        <receiver android:name="com.exteragram.messenger.simulator.ActivitySimulatorReceiver" android:enabled="false" android:exported="false">
+             <intent-filter>
+                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+@@ -543,7 +572,7 @@
+             </intent-filter>
+         </receiver>
+ 
+-        <receiver android:name=".AppStartReceiver" android:enabled="true" android:exported="false">
++        <receiver android:name=".AppStartReceiver" android:enabled="false" android:exported="false">
+             <intent-filter>
+                 <action android:name="org.telegram.start" />
+                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
+index 457c1c016..7260f807f 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
+@@ -355,6 +355,16 @@ public class ApplicationLoader extends Application implements Provider {
+         } catch (UnsatisfiedLinkError error) {
+             throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
+         }
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka build: do not start the Telegram client at all.
++            // Skipped: push service, proxy ping/rotation, plugins engine,
++            // extera hook, monitors and every path that would create a
++            // ConnectionsManager (MTProto) instance. The launcher activity
++            // is HokaLoginActivity, which talks only to Supabase.
++            applicationHandler = new Handler(applicationContext.getMainLooper());
++            Log.d("HokaSupabase", "ApplicationLoader: Hoka mode, Telegram MTProto startup skipped");
++            return;
++        }
+         SensitiveRequestSwitch.init(applicationContext);
+         configureEmbeddedExteraHook();
+         PluginsController.applyArtOpts();
+diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
+index e3a56fca3..1a4461269 100644
+--- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
++++ b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
+@@ -227,6 +227,11 @@ public class ConnectionsManager extends BaseController {
+ 
+     public ConnectionsManager(int instance) {
+         super(instance);
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka build: never initialise MTProto, never connect to Telegram DCs.
++            android.util.Log.d("HokaSupabase", "ConnectionsManager created but MTProto init disabled (Hoka mode)");
++            return;
++        }
+         connectionState = native_getConnectionState(currentAccount);
+         String deviceModel;
+         String systemLangCode;
+@@ -775,6 +780,11 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka build: native_init (MTProto connection to Telegram DCs) is never called.
++            android.util.Log.d("HokaSupabase", "ConnectionsManager.init blocked (Hoka mode): no Telegram connection");
++            return;
++        }
+         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
+         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
+         if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
+diff --git a/gradle.properties b/gradle.properties
+index 66bd2189e..ad4a09632 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -15,6 +15,6 @@ APP_VERSION_CODE=7303
+ APP_VERSION_NAME=13.2.2
+ APP_PACKAGE=com.wickedgram.messenger
+ 
+-org.gradle.jvmargs=-Xmx8192M -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8 -XX:+UseParallelGC
+-org.gradle.parallel=true
++org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Duser.country=US -Duser.language=en
++org.gradle.parallel=false
+ org.gradle.caching=true

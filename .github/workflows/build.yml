@@ -1,0 +1,108 @@
+name: Wickedgram Hoka build + emulator test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout build repo (patch + Hoka sources)
+        uses: actions/checkout@v4
+
+      - name: Clone Wickedgram_mobile with submodules
+        run: |
+          git config --global submodule.fetchJobs 4
+          git clone --depth 1 https://github.com/W1ckeddamn/Wickedgram_mobile.git app
+          cd app
+          git submodule update --init --recursive --depth 1
+          git rev-parse HEAD
+
+      - name: Apply Hoka patch and sources
+        run: |
+          cd app
+          git apply ../hoka.patch
+          mkdir -p TMessagesProj/src/main/java/org/telegram/messenger/hoka
+          cp ../hoka-src/*.java TMessagesProj/src/main/java/org/telegram/messenger/hoka/
+          cp ../hoka-signing.jks TMessagesProj/config/exteraGram.jks
+          cat > API_KEYS <<'EOF'
+          APP_ID = 12345
+          APP_HASH = "0123456789abcdef0123456789abcdef"
+          MAPS_V2_API = dummy-maps-key
+          SIGNING_KEY_PASSWORD=hoka123456
+          SIGNING_KEY_ALIAS = hoka
+          SIGNING_KEY_STORE_PASSWORD=hoka123456
+          EOF
+          git diff --stat
+          ls TMessagesProj/src/main/java/org/telegram/messenger/hoka/
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.0" "build-tools;36.0.0" \
+            "ndk;29.0.14206865" "cmake;4.0.3"
+
+      - name: Build lite x86_64 + arm64 debug APKs
+        working-directory: app
+        run: |
+          ./gradlew :TMessagesProj:assembleLiteX64Debug :TMessagesProj:assembleLiteArm64Debug \
+            --console=plain --stacktrace
+          find TMessagesProj/build/outputs/apk -name "*.apk" -exec ls -la {} \;
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: wickedgram-hoka-apks
+          path: app/TMessagesProj/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+  emulator-test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout build repo (emulator script)
+        uses: actions/checkout@v4
+
+      - name: Download APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: wickedgram-hoka-apks
+          path: apks
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator test (API 35, google_apis, x86_64)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash emulator-test.sh
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-evidence
+          path: evidence/
+          if-no-files-found: warn
