@@ -5,13 +5,13 @@
   "apks": {
     "arm64-v8a": {
       "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v2/wickedgram-hoka-v2-arm64-v8a.apk",
-      "sha256": "7beebdd3d8da26f566dc708e584d5e3298b3949be289c129147da32ba136089e",
-      "size": 77821682
+      "sha256": "3165ef7d062b2b6d97a07439e0defd74fe976a05fe490ebd30bfab148cf16e7c",
+      "size": 77821466
     },
     "x86_64": {
       "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v2/wickedgram-hoka-v2-x86_64.apk",
-      "sha256": "0f2658cb7bbc80fd91bc157dbde8325e4d3b7d892426b775d584188de03ed063",
-      "size": 78399488
+      "sha256": "38fa052c49d30d608b8483f1b04c1ad00c50c0ec4cfc9066843c962729133d26",
+      "size": 78399352
     }
   }
 }
