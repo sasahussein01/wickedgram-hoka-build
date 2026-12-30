@@ -70,7 +70,7 @@ index 0ff9d2700..6e87c4266 100644
                  <action android:name="org.telegram.start" />
                  <action android:name="android.intent.action.BOOT_COMPLETED" />
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-index 457c1c016..f40a50a6d 100644
+index 457c1c016..ba994173f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 @@ -221,9 +221,11 @@ public class ApplicationLoader extends Application implements Provider {
@@ -108,7 +108,7 @@ index 457c1c016..f40a50a6d 100644
          for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
              UserConfig.getInstance(a).loadConfig();
              MessagesController.getInstance(a);
-@@ -355,6 +370,18 @@ public class ApplicationLoader extends Application implements Provider {
+@@ -355,6 +370,31 @@ public class ApplicationLoader extends Application implements Provider {
          } catch (UnsatisfiedLinkError error) {
              throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
          }
@@ -121,6 +121,19 @@ index 457c1c016..f40a50a6d 100644
 +            // UI init happens in postInitApplication's Hoka branch and
 +            // ConnectionsManager never initialises MTProto.
 +            applicationHandler = new Handler(applicationContext.getMainLooper());
++            // The original UI expects ForegroundDetector to exist
++            // (AndroidUtilities.needShowPasscode in LaunchActivity.onResume
++            // crashed without it). It is pure activity-lifecycle tracking.
++            new ForegroundDetector(this) {
++                @Override
++                public void onActivityStarted(Activity activity) {
++                    boolean wasInBackground = isBackground();
++                    super.onActivityStarted(activity);
++                    if (wasInBackground) {
++                        ensureCurrentNetworkGet(true);
++                    }
++                }
++            };
 +            Log.d("HokaSupabase", "ApplicationLoader: Hoka mode, Telegram MTProto startup skipped");
 +            return;
 +        }

@@ -1,17 +1,6 @@
 {
   "hokaVersion": 2,
   "versionName": "2.0-hoka",
-  "notesAr": "صفحة رقم الهاتف الأصلية من Telegram مع زر تسجيل الدخول بحساب Google داخلها، وتحديثات إجبارية داخل البرنامج نفسه.",
-  "apks": {
-    "arm64-v8a": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v2/wickedgram-hoka-v2-arm64-v8a.apk",
-      "sha256": "5af445b87d31b25dad51993c4f2ac1704990ddc0ffa5472d77db9b2a2ed749e0",
-      "size": 77821618
-    },
-    "x86_64": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v2/wickedgram-hoka-v2-x86_64.apk",
-      "sha256": "0ecd6c8245590c2d57be4aa36cbd557e64faa80c302e3b89fcb2112d713e1e48",
-      "size": 78399592
-    }
-  }
+  "notesAr": "صفحة رقم الهاتف الأصلية من Telegram مع زر تسجيل الدخول بحساب Google، وتحديثات إجبارية داخل البرنامج.",
+  "apks": {}
 }

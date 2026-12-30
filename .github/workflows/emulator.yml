@@ -44,6 +44,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          emulator-options: -prop persist.sys.locale=ar-EG -prop persist.sys.language=ar -prop persist.sys.country=EG
           script: bash emulator-test.sh
 
       - name: Upload screenshots and logs

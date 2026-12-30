@@ -24,19 +24,7 @@ adb wait-for-device
 adb shell getprop ro.build.version.sdk | tee evidence/device.txt
 adb shell getprop ro.product.model | tee -a evidence/device.txt
 
-# Try Arabic locale so the original page matches John's screenshot
-# (رقم هاتفك / الدولة / رقم الهاتف). Best effort; continue either way.
-adb shell setprop persist.sys.locale ar-EG || true
-adb shell setprop persist.sys.language ar || true
-adb shell setprop persist.sys.country EG || true
-adb shell stop || true
-sleep 3
-adb shell start || true
-for i in $(seq 1 30); do
-  B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-  [ "$B" = "1" ] && break
-  sleep 5
-done
+# Arabic locale comes from emulator-options -prop in the workflow.
 adb shell getprop persist.sys.locale | tee -a evidence/device.txt
 
 adb install -r "$APK" | tee evidence/install.txt
@@ -76,6 +64,8 @@ PY
 # --- 1. Original phone-number page with Google button ---
 launch_app
 sleep 10
+dump_ui ui-00.xml
+tap_text evidence/ui-00.xml "Wait" && sleep 5 && launch_app && sleep 8
 adb exec-out screencap -p > evidence/01-original-phone-page-google.png
 dump_ui ui-01-phone-page.xml
 grep -o 'text="[^"]*"' evidence/ui-01-phone-page.xml | sort -u | tee evidence/ui-01-texts.txt
