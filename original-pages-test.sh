@@ -1,0 +1,178 @@
+#!/bin/bash
+# Logged-in evidence for Wickedgram Hoka v4: ORIGINAL Telegram pages.
+# Injects a real hoka-chat test-account session (CI secrets), launches the
+# app, and proves: original DialogsActivity list with a real conversation,
+# original ChatActivity, sending from its original input field, and the
+# message arriving on the real Supabase server. No fabricated chat screens.
+set -x
+mkdir -p evidence
+PKG=com.wickedgram.messenger
+APK=$(find apks -name "*x86_64*.apk" | head -n 1)
+echo "APK=$APK" | tee evidence/apk.txt
+sha256sum "$APK" | tee -a evidence/apk.txt
+
+adb wait-for-device
+adb install -r "$APK" | tee evidence/install.txt
+adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
+adb shell settings put system system_locales ar-EG || true
+adb logcat -c
+
+launch_app() {
+  adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+    -n "$PKG/org.telegram.ui.LaunchActivity"
+}
+dump_ui() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1
+  grep -o 'text="[^"]*"' "evidence/$1" | sort -u > "evidence/${1%.xml}-texts.txt" || true
+}
+tap_text() {
+  python3 - "$1" "$2" <<'PY' > evidence/tap.txt
+import re, sys
+xml = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+needle = sys.argv[2]
+for m in re.finditer(r'(?:text|content-desc)="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+    if needle in m.group(1):
+        print((int(m.group(2))+int(m.group(4)))//2, (int(m.group(3))+int(m.group(5)))//2)
+        break
+PY
+  read TAP_X TAP_Y < evidence/tap.txt
+  echo "tap '$2' -> $TAP_X $TAP_Y"
+  if [ -n "$TAP_X" ]; then adb shell input tap "$TAP_X" "$TAP_Y"; return 0; fi
+  return 1
+}
+
+# --- Real session from the real hoka-chat server (test account secrets) ---
+ANON_KEY=$(grep -o 'SUPABASE_ANON_KEY = "[^"]*"' hoka-src/HokaConfig.java | cut -d'"' -f2)
+export ANON_KEY
+python3 - <<'PY'
+import json, os, urllib.request, xml.sax.saxutils as sx
+base = "https://lqdnnfghdqouuflfaovx.supabase.co"
+anon = os.environ["ANON_KEY"]
+def req(method, path, body=None, token=None):
+    h = {"apikey": anon, "Authorization": "Bearer " + (token or anon),
+         "Content-Type": "application/json"}
+    data = json.dumps(body).encode() if body else None
+    r = urllib.request.Request(base + path, data=data, headers=h, method=method)
+    with urllib.request.urlopen(r, timeout=30) as resp:
+        return resp.status, json.loads(resp.read() or b"null")
+code, s = req("POST", "/auth/v1/token?grant_type=password",
+              {"email": os.environ["HOKA_TEST_EMAIL"],
+               "password": os.environ["HOKA_TEST_PASSWORD"]})
+assert code == 200, code
+import time
+expires_at = int(time.time() * 1000) + int(s.get("expires_in", 3600)) * 1000
+xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+       f'    <string name="access_token">{sx.escape(s["access_token"])}</string>\n'
+       f'    <string name="refresh_token">{sx.escape(s.get("refresh_token") or "")}</string>\n'
+       f'    <string name="user_id">{sx.escape(s["user"]["id"])}</string>\n'
+       f'    <string name="email">{sx.escape(s["user"].get("email") or "")}</string>\n'
+       f'    <long name="expires_at" value="{expires_at}" />\n</map>\n')
+open("evidence/hoka_session.xml", "w").write(xml)
+code, profiles = req("GET", "/rest/v1/profiles?select=id,display_name,username&limit=50",
+                     token=s["access_token"])
+peers = [p for p in profiles if p["id"] != s["user"]["id"]]
+open("evidence/peers.json", "w").write(json.dumps(peers, ensure_ascii=False))
+print("login ok, peers:", [p.get("display_name") for p in peers])
+PY
+test -f evidence/hoka_session.xml
+
+# First launch creates app data, then inject the session and relaunch.
+launch_app
+sleep 8
+adb shell am force-stop "$PKG"
+adb push evidence/hoka_session.xml /data/local/tmp/hoka_session.xml
+adb shell run-as "$PKG" mkdir -p shared_prefs
+adb shell run-as "$PKG" cp /data/local/tmp/hoka_session.xml shared_prefs/hoka_session.xml
+adb shell run-as "$PKG" ls -la shared_prefs/ | tee evidence/prefs.txt
+rm -f evidence/hoka_session.xml
+adb logcat -c
+launch_app
+sleep 15
+adb exec-out screencap -p > evidence/01-original-dialogs.png
+dump_ui ui-01-dialogs.xml
+cat evidence/ui-01-dialogs-texts.txt
+
+# --- Open a real conversation in the original ChatActivity ---
+PEER_NAME=$(python3 -c "import json; p=json.load(open('evidence/peers.json')); print(p[0].get('display_name') or p[0].get('username') or '')")
+echo "peer name: $PEER_NAME"
+if [ -n "$PEER_NAME" ] && tap_text evidence/ui-01-dialogs.xml "$PEER_NAME"; then
+  sleep 8
+else
+  SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
+  W=${SIZE%x*}; H=${SIZE#*x}
+  adb shell input tap $((W/2)) $((H*22/100))
+  sleep 8
+fi
+adb exec-out screencap -p > evidence/02-original-chat.png
+dump_ui ui-02-chat.xml
+cat evidence/ui-02-chat-texts.txt
+
+# --- Send from the original input field ---
+MSG="HokaV4OriginalChat$(date +%s)"
+echo "$MSG" > evidence/sent-message.txt
+# Tap the message EditText (largest editable near the bottom).
+python3 - <<'PY' > evidence/tap.txt
+import re
+xml = open('evidence/ui-02-chat.xml', encoding='utf-8', errors='replace').read()
+best = None
+for m in re.finditer(r'class="android\.widget\.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+    x1, y1, x2, y2 = map(int, m.groups())
+    if best is None or y1 > best[1]:
+        best = (x1, y1, x2, y2)
+if best:
+    print((best[0]+best[2])//2, (best[1]+best[3])//2)
+PY
+read TAP_X TAP_Y < evidence/tap.txt
+echo "input field tap -> $TAP_X $TAP_Y"
+[ -n "$TAP_X" ] && adb shell input tap "$TAP_X" "$TAP_Y"
+sleep 2
+adb shell input text "$MSG"
+sleep 2
+adb exec-out screencap -p > evidence/03-original-chat-typed.png
+dump_ui ui-03-typed.xml
+# Send button: content-desc Send/إرسال, else bottom corner opposite the field start.
+if ! tap_text evidence/ui-03-typed.xml "Send" && ! tap_text evidence/ui-03-typed.xml "إرسال"; then
+  SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
+  W=${SIZE%x*}; H=${SIZE#*x}
+  adb shell input tap $((W*8/100)) $((H*62/100))
+fi
+sleep 8
+adb exec-out screencap -p > evidence/04-original-chat-sent.png
+dump_ui ui-04-sent.xml
+cat evidence/ui-04-sent-texts.txt
+
+# --- Verify the message reached the real Supabase server ---
+python3 - <<'PY' | tee evidence/server-verify.txt
+import json, os, urllib.request, urllib.parse
+base = "https://lqdnnfghdqouuflfaovx.supabase.co"
+anon = os.environ["ANON_KEY"]
+msg = open("evidence/sent-message.txt").read().strip()
+def req(method, path, body=None, token=None):
+    h = {"apikey": anon, "Authorization": "Bearer " + (token or anon),
+         "Content-Type": "application/json"}
+    data = json.dumps(body).encode() if body else None
+    r = urllib.request.Request(base + path, data=data, headers=h, method=method)
+    with urllib.request.urlopen(r, timeout=30) as resp:
+        return resp.status, json.loads(resp.read() or b"null")
+code, s = req("POST", "/auth/v1/token?grant_type=password",
+              {"email": os.environ["HOKA_TEST_EMAIL"],
+               "password": os.environ["HOKA_TEST_PASSWORD"]})
+q = "/rest/v1/direct_messages?select=id,body,created_at&body=eq." + urllib.parse.quote(msg)
+code, rows = req("GET", q, token=s["access_token"])
+print("server verify HTTP", code, "rows", len(rows) if isinstance(rows, list) else rows)
+if isinstance(rows, list) and rows:
+    print("MESSAGE_ON_SERVER_OK", rows[0]["body"], rows[0]["created_at"])
+else:
+    print("MESSAGE_ON_SERVER_MISSING")
+PY
+
+adb shell pidof "$PKG" > evidence/pid.txt || true
+adb logcat -d > evidence/logcat-full.txt
+grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
+grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
+echo "=== Hoka log lines ==="
+cat evidence/logcat-hoka.txt
+echo "=== Fatal ==="
+cat evidence/logcat-fatal.txt
+ls -la evidence/
