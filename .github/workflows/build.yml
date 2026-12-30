@@ -12,6 +12,14 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: x64
+            task: assembleLiteX64Debug
+          - abi: arm64
+            task: assembleLiteArm64Debug
     steps:
       - name: Checkout build repo (patch + Hoka sources)
         uses: actions/checkout@v4
@@ -60,17 +68,21 @@ jobs:
             "platforms;android-37.0" "build-tools;36.0.0" \
             "ndk;29.0.14206865" "cmake;4.0.3"
 
-      - name: Build lite x86_64 + arm64 debug APKs
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build lite ${{ matrix.abi }} debug APK
         working-directory: app
         run: |
-          ./gradlew :TMessagesProj:assembleLiteX64Debug :TMessagesProj:assembleLiteArm64Debug \
-            --console=plain --stacktrace
+          ./gradlew :TMessagesProj:${{ matrix.task }} \
+            --console=plain --stacktrace --no-daemon --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
           find TMessagesProj/build/outputs/apk -name "*.apk" -exec ls -la {} \;
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: wickedgram-hoka-apks
+          name: wickedgram-hoka-apk-${{ matrix.abi }}
           path: |
             app/TMessagesProj/build/outputs/apk/**/*.apk
             app/signing-info.txt
@@ -87,7 +99,7 @@ jobs:
       - name: Download APKs
         uses: actions/download-artifact@v4
         with:
-          name: wickedgram-hoka-apks
+          name: wickedgram-hoka-apk-${{ matrix.abi }}
           path: apks
 
       - name: Enable KVM
