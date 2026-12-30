@@ -398,4 +398,94 @@ public final class HokaApi {
             }
         });
     }
+
+    // ---------------------------------------------------------------- groups
+    public static void fetchGroups(Session s, Callback<JSONArray> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("GET", "/rest/v1/groups?select=id,name,description,owner_id,created_at&order=created_at.asc&limit=200",
+                        s.accessToken, null, false);
+                if (r.code != 200) { cb.onResult(null, errorOf(r)); return; }
+                cb.onResult(new JSONArray(r.body), null);
+            } catch (Exception e) { cb.onResult(null, String.valueOf(e.getMessage())); }
+        });
+    }
+
+    public static void fetchGroupMembers(Session s, Callback<JSONArray> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("GET", "/rest/v1/group_members?select=group_id,user_id,role,joined_at&limit=1000",
+                        s.accessToken, null, false);
+                if (r.code != 200) { cb.onResult(null, errorOf(r)); return; }
+                cb.onResult(new JSONArray(r.body), null);
+            } catch (Exception e) { cb.onResult(null, String.valueOf(e.getMessage())); }
+        });
+    }
+
+    public static void fetchGroupMessages(Session s, Callback<JSONArray> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("GET", "/rest/v1/group_messages?select=id,group_id,sender_id,body,created_at,reply_to_id,edited_at,deleted_at&order=created_at.desc&limit=500",
+                        s.accessToken, null, false);
+                if (r.code != 200) { cb.onResult(null, errorOf(r)); return; }
+                cb.onResult(new JSONArray(r.body), null);
+            } catch (Exception e) { cb.onResult(null, String.valueOf(e.getMessage())); }
+        });
+    }
+
+    public static void sendGroupMessage(Session s, String groupId, String body, String clientId,
+                                        String replyToId, Callback<JSONObject> cb) {
+        IO.execute(() -> {
+            try {
+                JSONObject row = new JSONObject()
+                        .put("group_id", groupId)
+                        .put("sender_id", s.userId)
+                        .put("body", body);
+                if (clientId != null) row.put("id", clientId);
+                if (replyToId != null) row.put("reply_to_id", replyToId);
+                Resp r = http("POST", "/rest/v1/group_messages", s.accessToken, row, true);
+                if (r.code != 200 && r.code != 201) { cb.onResult(null, errorOf(r)); return; }
+                JSONArray arr = new JSONArray(r.body);
+                cb.onResult(arr.length() > 0 ? arr.getJSONObject(0) : new JSONObject(), null);
+            } catch (Exception e) { cb.onResult(null, String.valueOf(e.getMessage())); }
+        });
+    }
+
+    public static void createGroup(Session s, String name, String description,
+                                   java.util.List<String> memberUuids, Callback<JSONObject> cb) {
+        IO.execute(() -> {
+            try {
+                JSONObject row = new JSONObject()
+                        .put("name", name)
+                        .put("description", description == null ? "" : description)
+                        .put("owner_id", s.userId);
+                Resp r = http("POST", "/rest/v1/groups", s.accessToken, row, true);
+                if (r.code != 200 && r.code != 201) { cb.onResult(null, errorOf(r)); return; }
+                JSONObject group = new JSONArray(r.body).getJSONObject(0);
+                String gid = group.optString("id");
+                java.util.LinkedHashSet<String> members = new java.util.LinkedHashSet<>();
+                members.add(s.userId);
+                if (memberUuids != null) members.addAll(memberUuids);
+                for (String member : members) {
+                    JSONObject m = new JSONObject()
+                            .put("group_id", gid)
+                            .put("user_id", member)
+                            .put("role", member.equals(s.userId) ? "owner" : "member");
+                    http("POST", "/rest/v1/group_members", s.accessToken, m, false);
+                }
+                cb.onResult(group, null);
+            } catch (Exception e) { cb.onResult(null, String.valueOf(e.getMessage())); }
+        });
+    }
+
+    public static void patchGroupMessage(Session s, String messageUuid, JSONObject fields, Callback<Boolean> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("PATCH", "/rest/v1/group_messages?id=eq." + enc(messageUuid),
+                        s.accessToken, fields, true);
+                boolean ok = r.code >= 200 && r.code < 300;
+                cb.onResult(ok, ok ? null : errorOf(r));
+            } catch (Exception e) { cb.onResult(false, String.valueOf(e.getMessage())); }
+        });
+    }
 }

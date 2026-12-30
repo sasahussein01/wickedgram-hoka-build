@@ -142,7 +142,7 @@ index 457c1c016..43731cbe0 100644
          configureEmbeddedExteraHook();
          PluginsController.applyArtOpts();
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index 7587bd26e..5cb875b31 100644
+index 7587bd26e..eff04059c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -9490,6 +9490,12 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -181,6 +181,19 @@ index 7587bd26e..5cb875b31 100644
          boolean createReadTask;
  
          if (threadId != 0) {
+@@ -15412,6 +15427,12 @@ public class MessagesController extends BaseController implements NotificationCe
+     }
+ 
+     public int createChat(String title, ArrayList<Long> selectedContacts, String about, int type, boolean forImport, Location location, String locationAddress, int ttlPeriod, BaseFragment fragment) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka: groups are created on the real Supabase server and shown
++            // in the original Telegram UI as TLRPC.Chat dialogs.
++            org.telegram.messenger.hoka.HokaBridge.createGroupFromOriginalUi(title, selectedContacts, about);
++            return 1;
++        }
+         if (type == ChatObject.CHAT_TYPE_CHAT && !forImport) {
+             TLRPC.TL_messages_createChat req = new TLRPC.TL_messages_createChat();
+             req.title = title;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 index dd5f4f35e..24ac71882 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java

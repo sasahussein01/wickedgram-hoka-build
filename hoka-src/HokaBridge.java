@@ -47,6 +47,7 @@ public final class HokaBridge {
     private static final String PREFS = "hoka_bridge";
     private static final Map<Long, String> PEER_UUID = new ConcurrentHashMap<>();
     private static final Map<Integer, String> MESSAGE_UUID = new ConcurrentHashMap<>();
+    private static final Map<Long, String> GROUP_UUID = new ConcurrentHashMap<>();
     private static final java.util.Set<String> SEEN_INCOMING =
             java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static boolean firstSyncDone;
@@ -84,6 +85,26 @@ public final class HokaBridge {
         PEER_UUID.put(telegramId, uuid);
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("peer_" + telegramId, uuid).apply();
+    }
+
+    public static long chatIdFor(String groupUuid) {
+        return userIdFor(groupUuid);
+    }
+
+    private static void rememberGroup(Context ctx, long chatId, String uuid) {
+        GROUP_UUID.put(chatId, uuid);
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("group_" + chatId, uuid).apply();
+    }
+
+    private static String groupUuid(Context ctx, long chatId) {
+        String uuid = GROUP_UUID.get(chatId);
+        if (uuid == null && ctx != null) {
+            uuid = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString("group_" + chatId, null);
+            if (uuid != null) GROUP_UUID.put(chatId, uuid);
+        }
+        return uuid;
     }
 
     private static void rememberMessage(Context ctx, int telegramId, String uuid) {
@@ -184,12 +205,23 @@ public final class HokaBridge {
                 return;
             }
             HokaApi.fetchMyMessages(session, (messages, err2) -> {
-                syncing = false;
                 if (messages == null) {
+                    syncing = false;
                     Log.w(HokaApi.TAG, "Hoka sync messages failed: " + err2);
                     return;
                 }
-                AndroidUtilities.runOnUIThread(() -> applySync(ctx, session, profiles, messages));
+                HokaApi.fetchGroups(session, (groups, err3) ->
+                    HokaApi.fetchGroupMembers(session, (members, err4) ->
+                        HokaApi.fetchGroupMessages(session, (groupMessages, err5) -> {
+                            syncing = false;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                applySync(ctx, session, profiles, messages);
+                                applyGroupSync(ctx, session, profiles,
+                                        groups != null ? groups : new JSONArray(),
+                                        members != null ? members : new JSONArray(),
+                                        groupMessages != null ? groupMessages : new JSONArray());
+                            });
+                        })));
             });
         });
     }
@@ -213,7 +245,7 @@ public final class HokaBridge {
             user.status = new TLRPC.TL_userStatusOnline();
         } else {
             TLRPC.TL_userStatusOffline offline = new TLRPC.TL_userStatusOffline();
-            offline.was_online = lastSeen;
+            offline.expires = lastSeen;
             user.status = offline;
         }
         return user;
@@ -367,7 +399,8 @@ public final class HokaBridge {
             return;
         }
         HokaApi.Session session = HokaApi.loadSession(ctx);
-        String peerUuid = peerUuid(ctx, peer);
+        boolean isGroup = peer < 0;
+        String peerUuid = isGroup ? groupUuid(ctx, -peer) : peerUuid(ctx, peer);
         if (session == null || peerUuid == null) {
             Toast.makeText(ctx, "تعذر الإرسال: الجلسة أو المحادثة غير معروفة",
                     Toast.LENGTH_LONG).show();
@@ -396,9 +429,15 @@ public final class HokaBridge {
             header.reply_to_msg_id = replyTo.messageOwner.id;
             msg.reply_to = header;
         }
-        TLRPC.TL_peerUser peerPeer = new TLRPC.TL_peerUser();
-        peerPeer.user_id = peer;
-        msg.peer_id = peerPeer;
+        if (isGroup) {
+            TLRPC.TL_peerChat peerChat = new TLRPC.TL_peerChat();
+            peerChat.chat_id = -peer;
+            msg.peer_id = peerChat;
+        } else {
+            TLRPC.TL_peerUser peerPeer = new TLRPC.TL_peerUser();
+            peerPeer.user_id = peer;
+            msg.peer_id = peerPeer;
+        }
         TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
         from.user_id = userIdFor(session.userId);
         msg.from_id = from;
@@ -410,6 +449,18 @@ public final class HokaBridge {
         MessagesController.getInstance(0).updateInterfaceWithMessages(peer, objects, 0);
         NotificationCenter.getInstance(0)
                 .postNotificationName(NotificationCenter.dialogsNeedReload);
+        if (isGroup) {
+            HokaApi.sendGroupMessage(session, peerUuid, text, clientId, replyUuid, (row, err) ->
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (row != null) {
+                        Log.d(HokaApi.TAG, "Hoka group message sent to Supabase from original ChatActivity");
+                    } else {
+                        Toast.makeText(ctx, "فشل إرسال رسالة المجموعة إلى خادم Hoka: " + err,
+                                Toast.LENGTH_LONG).show();
+                    }
+                }));
+            return;
+        }
         HokaApi.sendMessage(session, peerUuid, text, clientId, replyUuid, replySnippet, replySender, (row, err) ->
                 AndroidUtilities.runOnUIThread(() -> {
                     if (row != null) {
@@ -426,7 +477,7 @@ public final class HokaBridge {
     public static void editFromOriginalChat(MessageObject messageObject) {
         Context ctx = ApplicationLoader.applicationContext;
         if (ctx == null || messageObject == null || messageObject.messageOwner == null) return;
-        String newText = messageObject.editingMessage;
+        String newText = messageObject.editingMessage != null ? messageObject.editingMessage.toString() : null;
         if (newText == null || newText.trim().isEmpty()) return;
         HokaApi.Session session = HokaApi.loadSession(ctx);
         String uuid = messageUuid(ctx, messageObject.messageOwner.id);
@@ -448,8 +499,11 @@ public final class HokaBridge {
                     .put("body", newText)
                     .put("edited_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
                             .format(new java.util.Date()));
-            HokaApi.patchMessage(session, uuid, fields, (ok, err) ->
-                    Log.d(HokaApi.TAG, "Hoka edit on server: " + ok + (ok ? "" : " " + err)));
+            HokaApi.patchMessage(session, uuid, fields, (ok, err) -> {
+                    Log.d(HokaApi.TAG, "Hoka edit on server: " + ok + (ok ? "" : " " + err));
+                    if (!ok) HokaApi.patchGroupMessage(session, uuid, fields, (ok2, err2) ->
+                            Log.d(HokaApi.TAG, "Hoka group edit on server: " + ok2));
+            });
         } catch (Exception e) {
             Log.w(HokaApi.TAG, "Hoka edit failed", e);
         }
@@ -468,8 +522,11 @@ public final class HokaBridge {
                 JSONObject fields = new JSONObject().put("deleted_at",
                         new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
                                 .format(new java.util.Date()));
-                HokaApi.patchMessage(session, uuid, fields, (ok, err) ->
-                        Log.d(HokaApi.TAG, "Hoka delete on server: " + ok + (ok ? "" : " " + err)));
+                HokaApi.patchMessage(session, uuid, fields, (ok, err) -> {
+                        Log.d(HokaApi.TAG, "Hoka delete on server: " + ok + (ok ? "" : " " + err));
+                        if (!ok) HokaApi.patchGroupMessage(session, uuid, fields, (ok2, err2) ->
+                                Log.d(HokaApi.TAG, "Hoka group delete on server: " + ok2));
+                });
             } catch (Exception e) {
                 Log.w(HokaApi.TAG, "Hoka delete failed", e);
             }
@@ -516,5 +573,141 @@ public final class HokaBridge {
         } catch (Exception e) {
             Log.w(HokaApi.TAG, "Hoka notification failed", e);
         }
+    }
+
+    // ---------------------------------------------------------------- groups
+    private static void applyGroupSync(Context ctx, HokaApi.Session session, JSONArray profiles,
+                                       JSONArray groups, JSONArray members, JSONArray groupMessages) {
+        try {
+            Map<String, Integer> memberCounts = new HashMap<>();
+            java.util.Set<String> myGroups = new java.util.HashSet<>();
+            for (int i = 0; i < members.length(); i++) {
+                JSONObject m = members.optJSONObject(i);
+                if (m == null) continue;
+                memberCounts.merge(m.optString("group_id"), 1, Integer::sum);
+                if (session.userId.equals(m.optString("user_id"))) {
+                    myGroups.add(m.optString("group_id"));
+                }
+            }
+            ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject g = groups.optJSONObject(i);
+                if (g == null) continue;
+                String gid = g.optString("id");
+                boolean mine = myGroups.contains(gid)
+                        || session.userId.equals(g.optString("owner_id"));
+                if (!mine) continue;
+                TLRPC.TL_chat chat = new TLRPC.TL_chat();
+                chat.id = chatIdFor(gid);
+                chat.title = g.optString("name", "مجموعة Hoka");
+                chat.date = parseDate(g.optString("created_at", ""));
+                chat.creator = session.userId.equals(g.optString("owner_id"));
+                chat.participants_count = memberCounts.getOrDefault(gid, 1);
+                chat.photo = new TLRPC.TL_chatPhotoEmpty();
+                chats.add(chat);
+                rememberGroup(ctx, chat.id, gid);
+            }
+            if (!chats.isEmpty()) {
+                MessagesStorage.getInstance(0).putUsersAndChats(new ArrayList<>(), chats, true, true);
+                MessagesController.getInstance(0).putChats(chats, false);
+            }
+            ArrayList<TLRPC.Message> rows = new ArrayList<>();
+            Map<Long, ArrayList<MessageObject>> byDialog = new HashMap<>();
+            long selfId = userIdFor(session.userId);
+            for (int i = 0; i < groupMessages.length(); i++) {
+                JSONObject m = groupMessages.optJSONObject(i);
+                if (m == null) continue;
+                String gid = m.optString("group_id");
+                if (!myGroups.contains(gid)) continue;
+                if (!m.isNull("deleted_at") && !m.optString("deleted_at").isEmpty()) continue;
+                long chatId = chatIdFor(gid);
+                rememberGroup(ctx, chatId, gid);
+                boolean out = session.userId.equals(m.optString("sender_id"));
+                TLRPC.TL_message msg = new TLRPC.TL_message();
+                msg.id = messageIdFor(m.optString("id"));
+                msg.date = parseDate(m.optString("created_at", ""));
+                msg.out = out;
+                msg.unread = false;
+                msg.message = m.optString("body", "");
+                if (!m.isNull("edited_at") && !m.optString("edited_at").isEmpty()) {
+                    msg.edit_date = parseDate(m.optString("edited_at"));
+                }
+                String replyTo = m.optString("reply_to_id", "");
+                if (!replyTo.isEmpty() && !"null".equals(replyTo)) {
+                    TLRPC.TL_messageReplyHeader header = new TLRPC.TL_messageReplyHeader();
+                    header.reply_to_msg_id = messageIdFor(replyTo);
+                    msg.reply_to = header;
+                }
+                TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
+                peer.chat_id = chatId;
+                msg.peer_id = peer;
+                TLRPC.TL_peerUser from = new TLRPC.TL_peerUser();
+                from.user_id = out ? selfId : userIdFor(m.optString("sender_id"));
+                msg.from_id = from;
+                rememberMessage(ctx, msg.id, m.optString("id"));
+                rows.add(msg);
+                byDialog.computeIfAbsent(-chatId, k -> new ArrayList<>())
+                        .add(new MessageObject(0, msg, false, false));
+            }
+            if (!rows.isEmpty()) {
+                MessagesStorage.getInstance(0).putMessages(rows, false, true, false, 0, 0, 0);
+                for (Map.Entry<Long, ArrayList<MessageObject>> e : byDialog.entrySet()) {
+                    MessagesController.getInstance(0)
+                            .updateInterfaceWithMessages(e.getKey(), e.getValue(), 0);
+                }
+            }
+            if (!chats.isEmpty() || !rows.isEmpty()) {
+                MessagesController.getInstance(0).loadDialogs(0, 0, 100, true);
+                NotificationCenter.getInstance(0)
+                        .postNotificationName(NotificationCenter.dialogsNeedReload);
+                Log.d(HokaApi.TAG, "Hoka group sync applied: " + chats.size()
+                        + " groups, " + rows.size() + " group messages");
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka group sync failed", e);
+        }
+    }
+
+    /** Create group from the original Telegram create-group flow. */
+    public static void createGroupFromOriginalUi(String title, ArrayList<Long> selectedContacts,
+                                                 String about) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        HokaApi.Session session = HokaApi.loadSession(ctx);
+        if (session == null) return;
+        ArrayList<String> memberUuids = new ArrayList<>();
+        if (selectedContacts != null) {
+            for (Long id : selectedContacts) {
+                String uuid = peerUuid(ctx, id);
+                if (uuid != null) memberUuids.add(uuid);
+            }
+        }
+        HokaApi.createGroup(session, title, about, memberUuids, (group, err) ->
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (group == null) {
+                        Toast.makeText(ctx, "فشل إنشاء المجموعة على خادم Hoka: " + err,
+                                Toast.LENGTH_LONG).show();
+                        NotificationCenter.getInstance(0)
+                                .postNotificationName(NotificationCenter.chatDidFailCreate);
+                        return;
+                    }
+                    long chatId = chatIdFor(group.optString("id"));
+                    rememberGroup(ctx, chatId, group.optString("id"));
+                    TLRPC.TL_chat chat = new TLRPC.TL_chat();
+                    chat.id = chatId;
+                    chat.title = title;
+                    chat.date = (int) (System.currentTimeMillis() / 1000);
+                    chat.creator = true;
+                    chat.participants_count = memberUuids.size() + 1;
+                    chat.photo = new TLRPC.TL_chatPhotoEmpty();
+                    ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+                    chats.add(chat);
+                    MessagesStorage.getInstance(0).putUsersAndChats(new ArrayList<>(), chats, true, true);
+                    MessagesController.getInstance(0).putChats(chats, false);
+                    Log.d(HokaApi.TAG, "Hoka group created on Supabase: " + title);
+                    NotificationCenter.getInstance(0)
+                            .postNotificationName(NotificationCenter.chatDidCreated, chatId);
+                    syncNow(ctx);
+                }));
     }
 }
