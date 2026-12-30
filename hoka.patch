@@ -11,34 +11,18 @@ index 4bfba5184..4622d3b4a 100644
      implementation "io.noties.markwon:core:4.6.2"
      implementation "io.noties.markwon:ext-strikethrough:4.6.2"
 diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
-index 0ff9d2700..2d03f981e 100644
+index 0ff9d2700..6e87c4266 100644
 --- a/TMessagesProj/src/main/AndroidManifest.xml
 +++ b/TMessagesProj/src/main/AndroidManifest.xml
-@@ -130,6 +130,38 @@
+@@ -130,6 +130,22 @@
              android:name="com.exteragram.hook.runtime.HookInitProvider"
              tools:node="remove" />
  
-+        <!-- Hoka build: Supabase login (replaces the phone-number page) is the launcher.
-+             Telegram LaunchActivity remains in the APK but is not reachable from the
-+             launcher and MTProto is disabled in ApplicationLoader/ConnectionsManager. -->
-+        <activity
-+            android:name="org.telegram.messenger.hoka.HokaLoginActivity"
-+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
-+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
-+            android:windowSoftInputMode="adjustResize"
-+            android:launchMode="singleTask"
-+            android:exported="true">
-+            <intent-filter>
-+                <action android:name="android.intent.action.MAIN" />
-+                <category android:name="android.intent.category.LAUNCHER" />
-+            </intent-filter>
-+            <intent-filter>
-+                <action android:name="android.intent.action.VIEW" />
-+                <category android:name="android.intent.category.DEFAULT" />
-+                <category android:name="android.intent.category.BROWSABLE" />
-+                <data android:scheme="wickedgram" android:host="login-callback" />
-+            </intent-filter>
-+        </activity>
++        <!-- Hoka build: the ORIGINAL Telegram LaunchActivity is the launcher and
++             opens the original phone-number page (LoginActivity.PhoneView) with a
++             Google sign-in button added inside it. MTProto is disabled in
++             ApplicationLoader/ConnectionsManager; networking is Supabase only.
++             The fabricated HokaLoginActivity screen was removed. -->
 +        <activity
 +            android:name="org.telegram.messenger.hoka.HokaChatsActivity"
 +            android:theme="@android:style/Theme.Material.Light.NoActionBar"
@@ -53,17 +37,21 @@ index 0ff9d2700..2d03f981e 100644
          <activity
              android:name="org.telegram.ui.LaunchActivity"
              android:theme="@style/Theme.TMessages.Start"
-@@ -139,9 +171,6 @@
-             android:launchMode="singleTask"
-             android:windowSoftInputMode="adjustResize"
+@@ -141,6 +157,13 @@
              android:exported="true">
--            <intent-filter>
--                <action android:name="android.intent.action.MAIN" />
--            </intent-filter>
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:scheme="wickedgram" android:host="login-callback" />
+             </intent-filter>
              <intent-filter>
                  <action android:name="android.intent.action.SEND"/>
-                 <category android:name="android.intent.category.DEFAULT"/>
-@@ -532,7 +561,7 @@
+@@ -532,7 +555,7 @@
              </intent-filter>
          </receiver>
  
@@ -72,7 +60,7 @@ index 0ff9d2700..2d03f981e 100644
              <intent-filter>
                  <action android:name="android.intent.action.BOOT_COMPLETED" />
                  <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-@@ -543,7 +572,7 @@
+@@ -543,7 +566,7 @@
              </intent-filter>
          </receiver>
  
@@ -82,19 +70,56 @@ index 0ff9d2700..2d03f981e 100644
                  <action android:name="org.telegram.start" />
                  <action android:name="android.intent.action.BOOT_COMPLETED" />
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-index 457c1c016..7260f807f 100644
+index 457c1c016..f40a50a6d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-@@ -355,6 +355,16 @@ public class ApplicationLoader extends Application implements Provider {
+@@ -221,9 +221,11 @@ public class ApplicationLoader extends Application implements Provider {
+                     checkProxyForNetworkState();
+ 
+                     boolean isSlow = isConnectionSlow();
+-                    for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+-                        ConnectionsManager.getInstance(a).checkConnection();
+-                        FileLoader.getInstance(a).onNetworkChanged(isSlow);
++                    if (!org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++                        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
++                            ConnectionsManager.getInstance(a).checkConnection();
++                            FileLoader.getInstance(a).onNetworkChanged(isSlow);
++                        }
+                     }
+                 }
+             };
+@@ -256,6 +258,19 @@ public class ApplicationLoader extends Application implements Provider {
+ 
+         SharedConfig.loadConfig();
+         SharedPrefsHelper.init(applicationContext);
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka build: initialise only what the original Telegram UI
++            // (Theme/Locale/AndroidUtilities/UserConfig) needs to show the
++            // original phone-number page. No MessagesController network
++            // work, no push registration, no proxy checks, and
++            // ConnectionsManager is never created here (its MTProto init
++            // is blocked in the constructor/init() as a second guard).
++            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
++                UserConfig.getInstance(a).loadConfig();
++            }
++            Log.d("HokaSupabase", "postInitApplication: Hoka UI init done, Telegram MTProto not started");
++            return;
++        }
+         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
+             UserConfig.getInstance(a).loadConfig();
+             MessagesController.getInstance(a);
+@@ -355,6 +370,18 @@ public class ApplicationLoader extends Application implements Provider {
          } catch (UnsatisfiedLinkError error) {
              throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
          }
 +        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
 +            // Hoka build: do not start the Telegram client at all.
 +            // Skipped: push service, proxy ping/rotation, plugins engine,
-+            // extera hook, monitors and every path that would create a
-+            // ConnectionsManager (MTProto) instance. The launcher activity
-+            // is HokaLoginActivity, which talks only to Supabase.
++            // extera hook and monitors. The launcher is the ORIGINAL
++            // LaunchActivity opening the original phone-number page
++            // (LoginActivity.PhoneView) with a Google button inside it;
++            // UI init happens in postInitApplication's Hoka branch and
++            // ConnectionsManager never initialises MTProto.
 +            applicationHandler = new Handler(applicationContext.getMainLooper());
 +            Log.d("HokaSupabase", "ApplicationLoader: Hoka mode, Telegram MTProto startup skipped");
 +            return;
@@ -103,7 +128,7 @@ index 457c1c016..7260f807f 100644
          configureEmbeddedExteraHook();
          PluginsController.applyArtOpts();
 diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
-index e3a56fca3..1a4461269 100644
+index e3a56fca3..4f819be67 100644
 --- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 +++ b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 @@ -227,6 +227,11 @@ public class ConnectionsManager extends BaseController {
@@ -118,7 +143,117 @@ index e3a56fca3..1a4461269 100644
          connectionState = native_getConnectionState(currentAccount);
          String deviceModel;
          String systemLangCode;
-@@ -775,6 +780,11 @@ public class ConnectionsManager extends BaseController {
+@@ -377,22 +382,27 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public long getCurrentTimeMillis() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return System.currentTimeMillis();
+         return native_getCurrentTimeMillis(currentAccount);
+     }
+ 
+     public int getCurrentTime() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return (int) (System.currentTimeMillis() / 1000);
+         return native_getCurrentTime(currentAccount);
+     }
+ 
+     public int getCurrentDatacenterId() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return 0;
+         return native_getCurrentDatacenterId(currentAccount);
+     }
+ 
+     public long getCurrentAuthKeyId() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return 0;
+         return native_getCurrentAuthKeyId(currentAccount);
+     }
+ 
+     public int getTimeDifference() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return 0;
+         return native_getTimeDifference(currentAccount);
+     }
+ 
+@@ -483,12 +493,26 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public int sendRequestSync(final TLObject object, final RequestDelegate onComplete, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return -1;
+         final int requestToken = lastRequestToken.getAndIncrement();
+         sendRequestInternal(object, onComplete, null, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken);
+         return requestToken;
+     }
+ 
+     public int sendRequest(final TLObject object, final RequestDelegate onComplete, final RequestDelegateTimestamp onCompleteTimestamp, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka build: MTProto requests are never sent to Telegram.
++            android.util.Log.d("HokaSupabase", "MTProto sendRequest blocked (Hoka mode): "
++                    + (object != null ? object.getClass().getSimpleName() : "null"));
++            Utilities.stageQueue.postRunnable(() -> {
++                TLRPC.TL_error error = new TLRPC.TL_error();
++                error.code = -1000;
++                error.text = "HOKA_MODE_TELEGRAM_DISABLED";
++                if (onComplete != null) onComplete.run(null, error);
++                else if (onCompleteTimestamp != null) onCompleteTimestamp.run(null, error, 0);
++            });
++            return -1;
++        }
+         final int requestToken = lastRequestToken.getAndIncrement();
+         Utilities.stageQueue.postRunnable(() -> {
+             sendRequestInternal(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken);
+@@ -718,6 +742,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void cancelRequest(int token, boolean notifyServer, Runnable onCancelled) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) { if (onCancelled != null) onCancelled.run(); return; }
+         Utilities.stageQueue.postRunnable(() -> {
+             if (onCancelled != null) {
+                 listenCancel(token, () -> {
+@@ -729,17 +754,20 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void cleanup(boolean resetKeys) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         SensitivePaymentForms.clear(currentAccount);
+         native_cleanUp(currentAccount, resetKeys);
+     }
+ 
+     public void cancelRequestsForGuid(int guid) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         Utilities.stageQueue.postRunnable(() -> {
+             native_cancelRequestsForGuid(currentAccount, guid);
+         });
+     }
+ 
+     public void bindRequestToGuid(int requestToken, int guid) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         if (guid == 0) {
+             return;
+         }
+@@ -747,6 +775,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void applyDatacenterAddress(int datacenterId, String ipAddress, int port) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         native_applyDatacenterAddress(currentAccount, datacenterId, ipAddress, port);
+     }
+ 
+@@ -758,10 +787,12 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void setUserId(long id) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         native_setUserId(currentAccount, id);
+     }
+ 
+     public void checkConnection() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         byte selectedStrategy = getIpStrategy();
+         if (BuildVars.LOGS_ENABLED) {
+             FileLog.d("selected ip strategy " + selectedStrategy);
+@@ -771,10 +802,16 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void setPushConnectionEnabled(boolean value) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         native_setPushConnectionEnabled(currentAccount, value);
      }
  
      public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
@@ -130,3 +265,346 @@ index e3a56fca3..1a4461269 100644
          final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
          final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
          if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
+@@ -827,6 +864,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public static void setLangCode(String langCode) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         langCode = langCode.replace('_', '-').toLowerCase();
+         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+             native_setLangCode(a, langCode);
+@@ -834,6 +872,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public static void setRegId(String regId, @PushListenerController.PushType int type, String status) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         String pushString = regId;
+         if (TextUtils.isEmpty(pushString) && !TextUtils.isEmpty(status)) {
+             pushString = status;
+@@ -848,6 +887,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public static void setSystemLangCode(String langCode) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         langCode = langCode.replace('_', '-').toLowerCase();
+         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+             native_setSystemLangCode(a, langCode);
+@@ -855,24 +895,29 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void switchBackend(boolean restart) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+         preferences.edit().remove("language_showed2").apply();
+         native_switchBackend(currentAccount, restart);
+     }
+ 
+     public boolean isTestBackend() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return false;
+         return native_isTestBackend(currentAccount) != 0;
+     }
+ 
+     public void resumeNetworkMaybe() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         native_resumeNetwork(currentAccount, true);
+     }
+ 
+     public void updateDcSettings() {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         native_updateDcSettings(currentAccount);
+     }
+ 
+     public void setDefaultDatacenterId(int dcId) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         native_moveDatacenter(currentAccount, dcId);
+     }
+ 
+@@ -881,6 +926,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public long checkProxy(ProxySettings settings, RequestTimeDelegate requestTimeDelegate) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return 0;
+         if (settings == null || !settings.isValid()) {
+             return 0;
+         }
+@@ -897,6 +943,7 @@ public class ConnectionsManager extends BaseController {
+     }
+ 
+     public void setAppPaused(final boolean value, final boolean byScreenState) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return;
+         if (!byScreenState) {
+             appPaused = value;
+             if (BuildVars.LOGS_ENABLED) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
+index b0e187109..d032188e9 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
+@@ -122,6 +122,9 @@ import org.telegram.messenger.AccountInstance;
+ import org.telegram.messenger.AndroidUtilities;
+ import org.telegram.messenger.AnimationNotificationsLocker;
+ import org.telegram.messenger.ApplicationLoader;
++import org.telegram.messenger.hoka.HokaAuth;
++import org.telegram.messenger.hoka.HokaConfig;
++import org.telegram.messenger.hoka.HokaUpdater;
+ import org.telegram.messenger.AutoDeleteMediaTask;
+ import org.telegram.messenger.BackupAgent;
+ import org.telegram.messenger.BirthdayController;
+@@ -805,11 +808,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+         AndroidUtilities.enableEdgeToEdge(this);
+ 
+         checkAppUpdate(false);
+-        ExteraConfig.init();
++        if (!HokaConfig.ENABLED) {
++            ExteraConfig.init();
++            RestrictedLanguagesSelectActivity.checkRestrictedLanguages(false);
++        }
+ 
+         BackupAgent.requestBackup();
+ 
+-        RestrictedLanguagesSelectActivity.checkRestrictedLanguages(false);
+         if (PredictiveBackAnimationHelper.isEnabled()) {
+             if (onBackAnimationCallback == null) {
+                 onBackAnimationCallback =  new OnBackAnimationCallback() {
+@@ -1269,6 +1274,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     }
+ 
+     private BaseFragment getClientNotActivatedFragment() {
++        if (HokaConfig.ENABLED) {
++            // Hoka: open directly on the ORIGINAL Telegram phone-number
++            // page (LoginActivity.PhoneView) with the Google button in it.
++            android.util.Log.d("HokaSupabase", "LaunchActivity opening original LoginActivity phone page (Hoka mode)");
++            return new LoginActivity();
++        }
+         if (LoginActivity.loadCurrentState(false, currentAccount).getInt("currentViewNum", 0) != 0) {
+             return new LoginActivity();
+         }
+@@ -1726,6 +1737,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+ 
+     @SuppressLint("Range")
+     private boolean handleIntent(Intent intent, boolean isNew, boolean restore, boolean fromPassword, Browser.Progress progress, boolean rebuildFragments, boolean openedTelegram) {
++        if (HokaConfig.ENABLED) {
++            // Hoka: no Telegram deep links / MTProto. Only the Supabase
++            // Google OAuth callback, the forced-update check (every open)
++            // and restoring a saved Hoka session.
++            boolean handled = HokaAuth.handleDeepLink(this, intent, (session, displayName, error) -> {
++                if (session != null) {
++                    HokaAuth.finishLogin(this, session, displayName);
++                } else if (error != null) {
++                    android.widget.Toast.makeText(this, error, android.widget.Toast.LENGTH_LONG).show();
++                }
++            });
++            HokaUpdater.check(this);
++            if (!handled) {
++                HokaAuth.restoreSession(this);
++            }
++            return true;
++        }
+         if (GiftInfoBottomSheet.handleIntent(intent, progress)) {
+             return true;
+         }
+@@ -6342,6 +6370,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+     }
+ 
+     public void checkAppUpdate(boolean force, Browser.Progress progress) {
++        if (HokaConfig.ENABLED) {
++            return;
++        }
+         if (!force) {
+             long now = System.currentTimeMillis();
+             if (Math.abs(now - SharedConfig.lastUpdateCheckTime) < TimeUnit.MINUTES.toMillis(30)
+@@ -7566,7 +7597,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+             showUpdateActivity(UserConfig.selectedAccount, SharedConfig.pendingAppUpdate, true);
+         }
+         checkAppUpdate(false);
+-        RemoteUtils.init();
++        if (HokaConfig.ENABLED) {
++            HokaUpdater.onResume(this);
++            HokaUpdater.check(this);
++        } else {
++            RemoteUtils.init();
++        }
+ 
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+             ApplicationLoader.canDrawOverlays = Settings.canDrawOverlays(this);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
+index ef49242f3..a1af09f23 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
+@@ -46,6 +46,7 @@ import android.graphics.Rect;
+ import android.graphics.RectF;
+ import android.graphics.Typeface;
+ import android.graphics.drawable.BitmapDrawable;
++import android.graphics.drawable.GradientDrawable;
+ import android.graphics.drawable.Drawable;
+ import android.net.ConnectivityManager;
+ import android.net.Uri;
+@@ -126,6 +127,8 @@ import org.telegram.PhoneFormat.PhoneFormat;
+ import org.telegram.messenger.AccountInstance;
+ import org.telegram.messenger.AndroidUtilities;
+ import org.telegram.messenger.ApplicationLoader;
++import org.telegram.messenger.hoka.HokaAuth;
++import org.telegram.messenger.hoka.HokaConfig;
+ import org.telegram.messenger.AuthTokensHelper;
+ import org.telegram.messenger.BillingController;
+ import org.telegram.messenger.BuildVars;
+@@ -817,7 +820,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+         proxyButtonView.setContentDescription(getString(R.string.AccDescrMoreOptions));
+         proxyButtonView.setPadding(padding, padding, padding, padding);
+         proxyButtonView.setAlpha(1f);
+-        proxyButtonView.setVisibility(View.VISIBLE);
++        proxyButtonView.setVisibility(HokaConfig.ENABLED ? View.GONE : View.VISIBLE);
+         sizeNotifierFrameLayout.addView(proxyButtonView, LayoutHelper.createFrame(32, 32, Gravity.RIGHT | Gravity.TOP, 16, 16, 16, 16));
+ 
+         radialProgressView = new RadialProgressView(context);
+@@ -1904,6 +1907,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+         private int chevronRightFilterColor, chevronRightSelectorColor;
+         private CheckBoxCell syncContactsBox;
+         private CheckBoxCell testBackendCheckBox;
++        // Hoka: Google sign-in inside the original phone-number page
++        private TextView hokaGoogleButton;
++        private TextView hokaBrowserButton;
++        private TextView hokaStatusView;
+ 
+         @CountryState
+         private int countryState = COUNTRY_STATE_NOT_SET_OR_VALID;
+@@ -2047,6 +2054,58 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+             phoneOutlineView.setText(getString(R.string.PhoneNumber));
+             addView(phoneOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 58, 16, 8, 16, 8));
+ 
++            if (HokaConfig.ENABLED && activityMode == MODE_LOGIN) {
++                // Hoka: "تسجيل الدخول بحساب Google" inside the ORIGINAL
++                // Telegram phone-number page, styled like the page itself
++                // (same margins, 58dp height, outline radius and Theme
++                // colors as the country/phone fields above).
++                TextView hokaDivider = new TextView(context);
++                hokaDivider.setText("— أو —");
++                hokaDivider.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++                hokaDivider.setGravity(Gravity.CENTER);
++                hokaDivider.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6));
++                addView(hokaDivider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 16, 16, 0));
++
++                hokaGoogleButton = new TextView(context);
++                hokaGoogleButton.setText("G   تسجيل الدخول بحساب Google");
++                hokaGoogleButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++                hokaGoogleButton.setTypeface(AndroidUtilities.bold());
++                hokaGoogleButton.setGravity(Gravity.CENTER);
++                hokaGoogleButton.setContentDescription("تسجيل الدخول بحساب Google");
++                hokaGoogleButton.setOnClickListener(v -> {
++                    if (getParentActivity() == null) return;
++                    setHokaStatus("اختر حساب Google…");
++                    android.util.Log.d("HokaSupabase", "Google button tapped on original LoginActivity.PhoneView");
++                    HokaAuth.signInWithGooglePicker(getParentActivity(), (session, displayName, error) -> {
++                        if (session != null) {
++                            setHokaStatus("تم الدخول، جارٍ التجهيز…");
++                            HokaAuth.finishLogin(getParentActivity(), session, displayName);
++                        } else {
++                            setHokaStatus(error);
++                        }
++                    });
++                });
++                addView(hokaGoogleButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 58, 16, 14, 16, 0));
++
++                hokaBrowserButton = new TextView(context);
++                hokaBrowserButton.setText("تسجيل Google من المتصفح (بديل)");
++                hokaBrowserButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++                hokaBrowserButton.setGravity(Gravity.CENTER);
++                hokaBrowserButton.setPadding(0, dp(12), 0, dp(12));
++                hokaBrowserButton.setOnClickListener(v -> {
++                    if (getParentActivity() != null) {
++                        HokaAuth.openBrowserOAuth(getParentActivity());
++                    }
++                });
++                addView(hokaBrowserButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 2, 16, 0));
++
++                hokaStatusView = new TextView(context);
++                hokaStatusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++                hokaStatusView.setGravity(Gravity.CENTER);
++                hokaStatusView.setLineSpacing(dp(2), 1.0f);
++                addView(hokaStatusView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 6, 32, 0));
++            }
++
+             plusTextView = new TextView(context);
+             plusTextView.setText("+");
+             plusTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+@@ -2397,7 +2456,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+             phoneNumberHintButton.setImageResource(R.drawable.menu_phone);
+             phoneNumberHintButton.setScaleType(ImageView.ScaleType.CENTER);
+             phoneNumberHintButton.setContentDescription(getString(R.string.PhoneNumber));
+-            phoneNumberHintButton.setVisibility(activityMode == MODE_LOGIN && PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices() ? VISIBLE : GONE);
++            phoneNumberHintButton.setVisibility(!HokaConfig.ENABLED && activityMode == MODE_LOGIN && PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices() ? VISIBLE : GONE);
+             phoneNumberHintButton.setOnClickListener(v -> requestPhoneNumberHint());
+             linearLayout.addView(phoneNumberHintButton, LayoutHelper.createLinear(36, 36, 8, 0, -8, 0));
+ 
+@@ -2500,6 +2559,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+ 
+             if (country != null) {
+                 setCountry(languageMap, country.toUpperCase());
++            } else if (HokaConfig.ENABLED) {
++                // Hoka: countries come from the bundled countries.txt only;
++                // no help.getNearestDc request to Telegram servers.
++                setCountry(languageMap, "EG");
+             } else {
+                 TLRPC.TL_help_getNearestDc req = new TLRPC.TL_help_getNearestDc();
+                 getAccountInstance().getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+@@ -2529,6 +2592,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+         }
+ 
+         private void loadCountries() {
++            if (HokaConfig.ENABLED) {
++                // Hoka: bundled countries.txt is enough; no
++                // help.getCountriesList request to Telegram servers.
++                return;
++            }
+             TLRPC.TL_help_getCountriesList req = new TLRPC.TL_help_getCountriesList();
+             req.lang_code = LocaleController.getInstance().getCurrentLocaleInfo() != null ? LocaleController.getInstance().getCurrentLocaleInfo().getLangCode() : Locale.getDefault().getCountry();
+             getConnectionsManager().sendRequest(req, (response, error) -> {
+@@ -2665,6 +2733,28 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+ 
+             phoneOutlineView.updateColor();
+             countryOutlineView.updateColor();
++
++            if (hokaGoogleButton != null) {
++                GradientDrawable googleBg = new GradientDrawable();
++                googleBg.setShape(GradientDrawable.RECTANGLE);
++                googleBg.setCornerRadius(dp(12));
++                googleBg.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
++                googleBg.setStroke(Math.max(1, dp(1)), Theme.getColor(Theme.key_windowBackgroundWhiteInputField));
++                hokaGoogleButton.setBackground(googleBg);
++                hokaGoogleButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
++            }
++            if (hokaBrowserButton != null) {
++                hokaBrowserButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
++            }
++            if (hokaStatusView != null) {
++                hokaStatusView.setTextColor(Theme.getColor(Theme.key_text_RedRegular));
++            }
++        }
++
++        private void setHokaStatus(String text) {
++            if (hokaStatusView != null) {
++                hokaStatusView.setText(text == null ? "" : text);
++            }
+         }
+ 
+         @Override
+@@ -2818,6 +2908,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+ 
+         @Override
+         public void onNextPressed(String code) {
++            if (HokaConfig.ENABLED) {
++                // Hoka: the phone-number "next" button must not contact
++                // Telegram/MTProto. Sign-in here is Google on the real
++                // hoka-chat Supabase server.
++                android.util.Log.d("HokaSupabase", "Phone next pressed in Hoka mode: no MTProto, Google sign-in only");
++                if (getParentActivity() != null) {
++                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++                    builder.setTitle("تسجيل الدخول بحساب Google");
++                    builder.setMessage("الدخول برقم الهاتف غير متاح في هذه النسخة، ولا يتم الاتصال بسيرفرات Telegram.\n\nاستخدم زر «تسجيل الدخول بحساب Google» في هذه الصفحة للدخول على خادم Hoka.");
++                    builder.setPositiveButton("حسنًا", null);
++                    showDialog(builder.create());
++                }
++                return;
++            }
+             if (getParentActivity() == null || nextPressed || isRequestingFirebaseSms) {
+                 return;
+             }

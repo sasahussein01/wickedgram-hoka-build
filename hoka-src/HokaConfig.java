@@ -20,5 +20,16 @@ public final class HokaConfig {
     /** Google OAuth *Web* client id: the ID token audience Supabase verifies. */
     public static final String GOOGLE_WEB_CLIENT_ID = "249847054702-d7af24h68grdltdr2om2jhv7qq1elci3.apps.googleusercontent.com";
     public static final String OAUTH_REDIRECT = "wickedgram://login-callback";
+    /**
+     * Hoka release number, compared with updates/latest.json on the update
+     * server. Bump this (and the CI buildNumber, which becomes the Android
+     * versionCode suffix) for every published update; a higher number on
+     * the server forces the in-app update dialog on every open.
+     */
+    public static final int VERSION = 2;
+    public static final String VERSION_NAME = "2.0-hoka";
+    /** Forced-update manifest, checked on every app open (GitHub = server). */
+    public static final String UPDATE_MANIFEST_URL =
+            "https://raw.githubusercontent.com/sasahussein01/wickedgram-hoka-build/main/updates/latest.json";
     private HokaConfig() {}
 }

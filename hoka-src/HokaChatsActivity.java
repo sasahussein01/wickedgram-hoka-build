@@ -53,17 +53,19 @@ public class HokaChatsActivity extends Activity {
         super.onCreate(savedInstanceState);
         session = HokaApi.loadSession(this);
         if (session == null || session.userId == null) {
-            startActivity(new Intent(this, HokaLoginActivity.class));
+            startActivity(new Intent(this, org.telegram.ui.LaunchActivity.class));
             finish();
             return;
         }
         buildUi();
         load(true);
+        HokaUpdater.check(this); // forced-update check on every open
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        HokaUpdater.onResume(this);
         polling = true;
         handler.postDelayed(poll, 5000);
     }
@@ -103,7 +105,7 @@ public class HokaChatsActivity extends Activity {
         logout.setTextSize(14);
         logout.setOnClickListener(v -> {
             HokaApi.clearSession(this);
-            Intent i = new Intent(this, HokaLoginActivity.class);
+            Intent i = new Intent(this, org.telegram.ui.LaunchActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(i);
             finish();

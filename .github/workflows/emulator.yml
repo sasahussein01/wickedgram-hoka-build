@@ -9,7 +9,7 @@ on:
         default: "52793777150"
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -37,6 +37,8 @@ jobs:
 
       - name: Run emulator test (API 35, google_apis, x86_64)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
         with:
           api-level: 35
           target: google_apis
