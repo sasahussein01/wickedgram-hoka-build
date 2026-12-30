@@ -172,7 +172,24 @@ sleep 2
 adb exec-out screencap -p > evidence/03-original-chat-typed.png
 dump_ui ui-03-typed.xml
 # Send button: content-desc Send/إرسال, else bottom corner opposite the field start.
-if ! tap_text evidence/ui-03-typed.xml "إرسال" && ! tap_text evidence/ui-03-typed.xml "Send"; then
+# Send button node bounds include the attach area; tap its far end.
+SEND_XY=$(python3 - <<'PYEOF'
+import re
+xml = open('evidence/ui-03-typed.xml', encoding='utf-8', errors='replace').read()
+for node in re.finditer(r'<node[^>]*>', xml):
+    n = node.group(0)
+    if 'content-desc="إرسال"' in n or 'content-desc="Send"' in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if b:
+            x1, y1, x2, y2 = map(int, b.groups())
+            print(x2 - 55, (y1 + y2) // 2)
+            break
+PYEOF
+)
+echo "send tap -> $SEND_XY"
+if [ -n "$SEND_XY" ]; then
+  adb shell input tap $SEND_XY
+elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
   adb shell input tap $((W*8/100)) $((H*62/100))
