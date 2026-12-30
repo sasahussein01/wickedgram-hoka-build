@@ -277,7 +277,7 @@ public final class HokaApi {
     public static void fetchProfiles(Session s, Callback<JSONArray> cb) {
         IO.execute(() -> {
             try {
-                Resp r = http("GET", "/rest/v1/profiles?select=id,username,display_name,avatar_url&order=created_at.asc&limit=200", s.accessToken, null, false);
+                Resp r = http("GET", "/rest/v1/profiles?select=id,username,display_name,avatar_url,bio,is_verified,is_premium,last_seen_at,status_text&order=created_at.asc&limit=500", s.accessToken, null, false);
                 if (r.code != 200) { cb.onResult(null, errorOf(r)); return; }
                 cb.onResult(new JSONArray(r.body), null);
             } catch (Exception e) {
@@ -289,9 +289,9 @@ public final class HokaApi {
     public static void fetchMyMessages(Session s, Callback<JSONArray> cb) {
         IO.execute(() -> {
             try {
-                String q = "/rest/v1/direct_messages?select=id,sender_id,receiver_id,body,is_encrypted,created_at"
+                String q = "/rest/v1/direct_messages?select=id,sender_id,receiver_id,body,is_encrypted,created_at,read_at,reply_to_id,reply_snippet,reply_sender_name,edited_at,deleted_at,is_forwarded"
                         + "&or=(sender_id.eq." + enc(s.userId) + ",receiver_id.eq." + enc(s.userId) + ")"
-                        + "&order=created_at.desc&limit=300";
+                        + "&order=created_at.desc&limit=500";
                 Resp r = http("GET", q, s.accessToken, null, false);
                 if (r.code != 200) { cb.onResult(null, errorOf(r)); return; }
                 cb.onResult(new JSONArray(r.body), null);
@@ -324,6 +324,12 @@ public final class HokaApi {
     /** clientId: optional client-generated UUID stored as the row id, so the
      *  original Telegram UI local row and the server row share one identity. */
     public static void sendMessage(Session s, String peerId, String body, String clientId, Callback<JSONObject> cb) {
+        sendMessage(s, peerId, body, clientId, null, null, null, cb);
+    }
+
+    public static void sendMessage(Session s, String peerId, String body, String clientId,
+                                   String replyToId, String replySnippet, String replySender,
+                                   Callback<JSONObject> cb) {
         IO.execute(() -> {
             try {
                 JSONObject row = new JSONObject()
@@ -332,12 +338,63 @@ public final class HokaApi {
                         .put("body", body)
                         .put("is_encrypted", false);
                 if (clientId != null) row.put("id", clientId);
+                if (replyToId != null) {
+                    row.put("reply_to_id", replyToId);
+                    if (replySnippet != null) row.put("reply_snippet", replySnippet);
+                    if (replySender != null) row.put("reply_sender_name", replySender);
+                }
                 Resp r = http("POST", "/rest/v1/direct_messages", s.accessToken, row, true);
                 if (r.code != 200 && r.code != 201) { cb.onResult(null, errorOf(r)); return; }
                 JSONArray arr = new JSONArray(r.body);
                 cb.onResult(arr.length() > 0 ? arr.getJSONObject(0) : new JSONObject(), null);
             } catch (Exception e) {
                 cb.onResult(null, String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    /** PATCH a direct_messages row (edit/delete/read) on the real server. */
+    public static void patchMessage(Session s, String messageUuid, JSONObject fields, Callback<Boolean> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("PATCH", "/rest/v1/direct_messages?id=eq." + enc(messageUuid),
+                        s.accessToken, fields, true);
+                boolean ok = r.code >= 200 && r.code < 300;
+                cb.onResult(ok, ok ? null : errorOf(r));
+            } catch (Exception e) {
+                cb.onResult(false, String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    /** Update own profile row (last_seen_at presence, display_name, bio...). */
+    public static void patchProfile(Session s, JSONObject fields, Callback<Boolean> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("PATCH", "/rest/v1/profiles?id=eq." + enc(s.userId),
+                        s.accessToken, fields, true);
+                boolean ok = r.code >= 200 && r.code < 300;
+                cb.onResult(ok, ok ? null : errorOf(r));
+            } catch (Exception e) {
+                cb.onResult(false, String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    /** Mark all incoming messages from a peer as read on the server. */
+    public static void markThreadRead(Session s, String peerId, Callback<Boolean> cb) {
+        IO.execute(() -> {
+            try {
+                JSONObject fields = new JSONObject().put("read_at",
+                        new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+                                .format(new java.util.Date()));
+                String q = "/rest/v1/direct_messages?sender_id=eq." + enc(peerId)
+                        + "&receiver_id=eq." + enc(s.userId) + "&read_at=is.null";
+                Resp r = http("PATCH", q, s.accessToken, fields, false);
+                boolean ok = r.code >= 200 && r.code < 300;
+                cb.onResult(ok, ok ? null : errorOf(r));
+            } catch (Exception e) {
+                cb.onResult(false, String.valueOf(e.getMessage()));
             }
         });
     }

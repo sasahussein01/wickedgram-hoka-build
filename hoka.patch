@@ -141,11 +141,63 @@ index 457c1c016..43731cbe0 100644
          SensitiveRequestSwitch.init(applicationContext);
          configureEmbeddedExteraHook();
          PluginsController.applyArtOpts();
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
+index 7587bd26e..5cb875b31 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
+@@ -9490,6 +9490,12 @@ public class MessagesController extends BaseController implements NotificationCe
+     }
+ 
+     public void deleteMessages(ArrayList<Integer> messages, ArrayList<Long> randoms, TLRPC.EncryptedChat encryptedChat, long dialogId, boolean forAll, int mode, boolean cacheOnly, long taskId, TLObject taskRequest, int topicId, boolean movedToScheduled, int movedToScheduledMessageId) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && !cacheOnly) {
++            // Hoka: soft-delete on the real Supabase server, then let the
++            // original local deletion run cache-only (no MTProto).
++            org.telegram.messenger.hoka.HokaBridge.deleteFromOriginalChat(messages, dialogId);
++            cacheOnly = true;
++        }
+         final boolean scheduled = mode == ChatActivity.MODE_SCHEDULED;
+         final boolean quickReplies = mode == ChatActivity.MODE_QUICK_REPLIES;
+         final boolean welcomeMessages = mode == ChatActivity.MODE_WELCOME_MESSAGES;
+@@ -12708,6 +12714,12 @@ public class MessagesController extends BaseController implements NotificationCe
+     }
+ 
+     public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka: dialogs come from the local storage seeded from
++            // Supabase, never from Telegram servers. (A network load would
++            // also leave loadingDialogs stuck on the blocked MTProto error.)
++            fromCache = true;
++        }
+         if (loadingDialogs.get(folderId) || resetingDialogs) {
+             return;
+         }
+@@ -15029,6 +15041,9 @@ public class MessagesController extends BaseController implements NotificationCe
+     }
+ 
+     public void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            org.telegram.messenger.hoka.HokaBridge.markThreadRead(dialogId);
++        }
+         boolean createReadTask;
+ 
+         if (threadId != 0) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index dd5f4f35e..631f65302 100644
+index dd5f4f35e..24ac71882 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-@@ -4466,6 +4466,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+@@ -3076,6 +3076,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+         if (messageObject == null) {
+             return;
+         }
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka: edit on the real Supabase server, original UI locally.
++            org.telegram.messenger.hoka.HokaBridge.editFromOriginalChat(messageObject);
++            return;
++        }
+         if (params == null) {
+             params = new HashMap<>();
+         }
+@@ -4466,6 +4471,14 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
      private final PluginsHooks hooks = PluginsController.getInstance();
  
      public void sendMessage(SendMessageParams sendMessageParams) {
@@ -153,7 +205,8 @@ index dd5f4f35e..631f65302 100644
 +            // Hoka: the ORIGINAL ChatActivity input field sends to the real
 +            // hoka-chat Supabase server, never to Telegram/MTProto.
 +            org.telegram.messenger.hoka.HokaBridge.sendFromOriginalChat(
-+                    sendMessageParams.peer, sendMessageParams.message);
++                    sendMessageParams.peer, sendMessageParams.message,
++                    sendMessageParams.replyToMsg);
 +            return;
 +        }
          SendMessageParams modifiedParams = hooks.executeSendMessageHook(currentAccount, sendMessageParams);

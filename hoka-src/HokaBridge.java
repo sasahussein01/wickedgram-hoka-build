@@ -46,6 +46,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class HokaBridge {
     private static final String PREFS = "hoka_bridge";
     private static final Map<Long, String> PEER_UUID = new ConcurrentHashMap<>();
+    private static final Map<Integer, String> MESSAGE_UUID = new ConcurrentHashMap<>();
+    private static final java.util.Set<String> SEEN_INCOMING =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static boolean firstSyncDone;
     private static final Handler HANDLER = new Handler(Looper.getMainLooper());
     private static boolean polling;
     private static boolean syncing;
@@ -80,6 +84,22 @@ public final class HokaBridge {
         PEER_UUID.put(telegramId, uuid);
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("peer_" + telegramId, uuid).apply();
+    }
+
+    private static void rememberMessage(Context ctx, int telegramId, String uuid) {
+        MESSAGE_UUID.put(telegramId, uuid);
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("msg_" + telegramId, uuid).apply();
+    }
+
+    private static String messageUuid(Context ctx, int telegramId) {
+        String uuid = MESSAGE_UUID.get(telegramId);
+        if (uuid == null && ctx != null) {
+            uuid = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString("msg_" + telegramId, null);
+            if (uuid != null) MESSAGE_UUID.put(telegramId, uuid);
+        }
+        return uuid;
     }
 
     private static String peerUuid(Context ctx, long telegramId) {
@@ -186,7 +206,16 @@ public final class HokaBridge {
         user.contact = true;
         user.mutual_contact = true;
         user.phone = "";
-        user.status = new TLRPC.TL_userStatusOnline();
+        user.verified = p.optBoolean("is_verified", false);
+        user.premium = p.optBoolean("is_premium", false);
+        int lastSeen = parseDate(p.optString("last_seen_at", ""));
+        if (self || System.currentTimeMillis() / 1000 - lastSeen < 300) {
+            user.status = new TLRPC.TL_userStatusOnline();
+        } else {
+            TLRPC.TL_userStatusOffline offline = new TLRPC.TL_userStatusOffline();
+            offline.was_online = lastSeen;
+            user.status = offline;
+        }
         return user;
     }
 
@@ -228,7 +257,31 @@ public final class HokaBridge {
             if (!users.isEmpty()) {
                 MessagesStorage.getInstance(0).putUsersAndChats(users, new ArrayList<>(), true, true);
                 MessagesController.getInstance(0).putUsers(users, false);
+                // Original Contacts tab / new-message search: every real
+                // Hoka profile is a contact in the original UI.
+                try {
+                    org.telegram.messenger.ContactsController contacts =
+                            org.telegram.messenger.ContactsController.getInstance(0);
+                    for (TLRPC.User u : users) {
+                        if (u.self) continue;
+                        TLRPC.TL_contact contact = new TLRPC.TL_contact();
+                        contact.user_id = u.id;
+                        contact.mutual = true;
+                        contacts.contactsDict.put(u.id, contact);
+                    }
+                    NotificationCenter.getInstance(0)
+                            .postNotificationName(NotificationCenter.contactsDidLoad);
+                } catch (Exception e) {
+                    Log.w(HokaApi.TAG, "contacts seeding failed", e);
+                }
             }
+            // Presence heartbeat on the real server (profiles.last_seen_at).
+            try {
+                JSONObject presence = new JSONObject().put("last_seen_at",
+                        new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                                .format(new java.util.Date()));
+                HokaApi.patchProfile(session, presence, (ok, err) -> {});
+            } catch (Exception ignored) {}
 
             ArrayList<TLRPC.Message> rows = new ArrayList<>();
             Map<Long, ArrayList<MessageObject>> byDialog = new HashMap<>();
@@ -241,14 +294,30 @@ public final class HokaBridge {
                 boolean out = session.userId.equals(sender);
                 String peerUuid = out ? receiver : sender;
                 if (peerUuid == null || peerUuid.isEmpty()) continue;
+                if (!m.isNull("deleted_at") && !m.optString("deleted_at").isEmpty()) continue;
                 long peerId = userIdFor(peerUuid);
                 rememberPeer(ctx, peerId, peerUuid);
                 TLRPC.TL_message msg = new TLRPC.TL_message();
                 msg.id = messageIdFor(m.optString("id"));
                 msg.date = parseDate(m.optString("created_at"));
                 msg.out = out;
-                msg.unread = false;
+                msg.unread = !out && (m.isNull("read_at") || m.optString("read_at").isEmpty());
                 msg.message = m.optString("body", "");
+                if (!m.isNull("edited_at") && !m.optString("edited_at").isEmpty()) {
+                    msg.edit_date = parseDate(m.optString("edited_at"));
+                }
+                String replyTo = m.optString("reply_to_id", "");
+                if (!replyTo.isEmpty() && !"null".equals(replyTo)) {
+                    TLRPC.TL_messageReplyHeader header = new TLRPC.TL_messageReplyHeader();
+                    header.reply_to_msg_id = messageIdFor(replyTo);
+                    msg.reply_to = header;
+                }
+                rememberMessage(ctx, msg.id, m.optString("id"));
+                if (!out && firstSyncDone && SEEN_INCOMING.add(m.optString("id"))) {
+                    notifyIncoming(ctx, byUuid.get(peerUuid), msg.message);
+                } else if (!out) {
+                    SEEN_INCOMING.add(m.optString("id"));
+                }
                 TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
                 peer.user_id = peerId;
                 msg.peer_id = peer;
@@ -266,6 +335,9 @@ public final class HokaBridge {
                             .updateInterfaceWithMessages(e.getKey(), e.getValue(), 0);
                 }
             }
+            firstSyncDone = true;
+            // Reload the original dialogs list from the seeded local storage.
+            MessagesController.getInstance(0).loadDialogs(0, 0, 100, true);
             NotificationCenter.getInstance(0)
                     .postNotificationName(NotificationCenter.dialogsNeedReload);
             Log.d(HokaApi.TAG, "Hoka sync applied: " + users.size() + " profiles, "
@@ -282,6 +354,10 @@ public final class HokaBridge {
      * original chat UI with the same derived id the server row will have.
      */
     public static void sendFromOriginalChat(long peer, String text) {
+        sendFromOriginalChat(peer, text, null);
+    }
+
+    public static void sendFromOriginalChat(long peer, String text, MessageObject replyTo) {
         Context ctx = ApplicationLoader.applicationContext;
         if (ctx == null) return;
         if (text == null || text.trim().isEmpty()) {
@@ -300,12 +376,26 @@ public final class HokaBridge {
             return;
         }
         String clientId = UUID.randomUUID().toString();
+        rememberMessage(ctx, messageIdFor(clientId), clientId);
+        String replyUuid = null, replySnippet = null, replySender = null;
+        if (replyTo != null && replyTo.messageOwner != null) {
+            replyUuid = messageUuid(ctx, replyTo.messageOwner.id);
+            replySnippet = replyTo.messageOwner.message;
+            if (replySnippet != null && replySnippet.length() > 120) {
+                replySnippet = replySnippet.substring(0, 120);
+            }
+        }
         TLRPC.TL_message msg = new TLRPC.TL_message();
         msg.id = messageIdFor(clientId);
         msg.date = (int) (System.currentTimeMillis() / 1000);
         msg.out = true;
         msg.unread = false;
         msg.message = text;
+        if (replyTo != null && replyTo.messageOwner != null) {
+            TLRPC.TL_messageReplyHeader header = new TLRPC.TL_messageReplyHeader();
+            header.reply_to_msg_id = replyTo.messageOwner.id;
+            msg.reply_to = header;
+        }
         TLRPC.TL_peerUser peerPeer = new TLRPC.TL_peerUser();
         peerPeer.user_id = peer;
         msg.peer_id = peerPeer;
@@ -320,7 +410,7 @@ public final class HokaBridge {
         MessagesController.getInstance(0).updateInterfaceWithMessages(peer, objects, 0);
         NotificationCenter.getInstance(0)
                 .postNotificationName(NotificationCenter.dialogsNeedReload);
-        HokaApi.sendMessage(session, peerUuid, text, clientId, (row, err) ->
+        HokaApi.sendMessage(session, peerUuid, text, clientId, replyUuid, replySnippet, replySender, (row, err) ->
                 AndroidUtilities.runOnUIThread(() -> {
                     if (row != null) {
                         Log.d(HokaApi.TAG, "Hoka message sent to Supabase from original ChatActivity");
@@ -330,5 +420,101 @@ public final class HokaBridge {
                         Log.w(HokaApi.TAG, "Hoka send failed: " + err);
                     }
                 }));
+    }
+
+    /** Edit from the original ChatActivity -> PATCH direct_messages. */
+    public static void editFromOriginalChat(MessageObject messageObject) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null || messageObject == null || messageObject.messageOwner == null) return;
+        String newText = messageObject.editingMessage;
+        if (newText == null || newText.trim().isEmpty()) return;
+        HokaApi.Session session = HokaApi.loadSession(ctx);
+        String uuid = messageUuid(ctx, messageObject.messageOwner.id);
+        messageObject.messageOwner.message = newText;
+        messageObject.messageOwner.edit_date = (int) (System.currentTimeMillis() / 1000);
+        ArrayList<TLRPC.Message> rows = new ArrayList<>();
+        rows.add(messageObject.messageOwner);
+        MessagesStorage.getInstance(0).putMessages(rows, false, true, false, 0, 0, 0);
+        ArrayList<MessageObject> objects = new ArrayList<>();
+        objects.add(messageObject);
+        MessagesController.getInstance(0).updateInterfaceWithMessages(
+                messageObject.getDialogId(), objects, 0);
+        if (session == null || uuid == null) {
+            Log.w(HokaApi.TAG, "Hoka edit local only: session/uuid missing");
+            return;
+        }
+        try {
+            JSONObject fields = new JSONObject()
+                    .put("body", newText)
+                    .put("edited_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                            .format(new java.util.Date()));
+            HokaApi.patchMessage(session, uuid, fields, (ok, err) ->
+                    Log.d(HokaApi.TAG, "Hoka edit on server: " + ok + (ok ? "" : " " + err)));
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka edit failed", e);
+        }
+    }
+
+    /** Delete from the original UI -> soft-delete on the server. */
+    public static void deleteFromOriginalChat(ArrayList<Integer> messageIds, long dialogId) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null || messageIds == null) return;
+        HokaApi.Session session = HokaApi.loadSession(ctx);
+        if (session == null) return;
+        for (Integer id : messageIds) {
+            String uuid = messageUuid(ctx, id);
+            if (uuid == null) continue;
+            try {
+                JSONObject fields = new JSONObject().put("deleted_at",
+                        new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                                .format(new java.util.Date()));
+                HokaApi.patchMessage(session, uuid, fields, (ok, err) ->
+                        Log.d(HokaApi.TAG, "Hoka delete on server: " + ok + (ok ? "" : " " + err)));
+            } catch (Exception e) {
+                Log.w(HokaApi.TAG, "Hoka delete failed", e);
+            }
+        }
+    }
+
+    /** Opening a chat in the original UI marks the thread read on the server. */
+    public static void markThreadRead(long peer) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null || peer <= 0) return;
+        HokaApi.Session session = HokaApi.loadSession(ctx);
+        String peerUuid = peerUuid(ctx, peer);
+        if (session == null || peerUuid == null) return;
+        HokaApi.markThreadRead(session, peerUuid, (ok, err) ->
+                Log.d(HokaApi.TAG, "Hoka mark read: " + ok));
+    }
+
+    private static void notifyIncoming(Context ctx, JSONObject peerProfile, String body) {
+        try {
+            String name = peerProfile != null ? peerProfile.optString("display_name", "Hoka") : "Hoka";
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            String channelId = "hoka_messages";
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel channel = new android.app.NotificationChannel(
+                        channelId, "رسائل Hoka", android.app.NotificationManager.IMPORTANCE_HIGH);
+                nm.createNotificationChannel(channel);
+            }
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(ctx, 0,
+                    new Intent(ctx, LaunchActivity.class),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                            | android.app.PendingIntent.FLAG_IMMUTABLE);
+            android.app.Notification notification =
+                    new android.app.Notification.Builder(ctx, channelId)
+                            .setSmallIcon(android.R.drawable.sym_action_chat)
+                            .setContentTitle(name)
+                            .setContentText(body)
+                            .setContentIntent(pi)
+                            .setAutoCancel(true)
+                            .build();
+            nm.notify((int) (System.currentTimeMillis() % 100000), notification);
+            Log.d(HokaApi.TAG, "Hoka local notification for incoming message");
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka notification failed", e);
+        }
     }
 }
