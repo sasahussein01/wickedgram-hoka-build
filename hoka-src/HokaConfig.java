@@ -28,8 +28,13 @@ public final class HokaConfig {
      */
     public static final int VERSION = 2;
     public static final String VERSION_NAME = "2.0-hoka";
-    /** Forced-update manifest, checked on every app open (GitHub = server). */
+    /**
+     * Forced-update manifest, checked on every app open (GitHub = server).
+     * The GitHub API contents endpoint is used instead of
+     * raw.githubusercontent.com because the raw CDN caches for minutes,
+     * which would delay the forced dialog after publishing.
+     */
     public static final String UPDATE_MANIFEST_URL =
-            "https://raw.githubusercontent.com/sasahussein01/wickedgram-hoka-build/main/updates/latest.json";
+            "https://api.github.com/repos/sasahussein01/wickedgram-hoka-build/contents/updates/latest.json";
     private HokaConfig() {}
 }

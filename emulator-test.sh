@@ -100,11 +100,10 @@ launch_app
 sleep 8
 dump_ui ui-03-before-next.xml
 # FAB content-desc is R.string.Done (تم / Done); fallback: bottom-right area
-if ! tap_text evidence/ui-03-before-next.xml "تم"; then
-  if ! tap_text evidence/ui-03-before-next.xml "Done"; then
-    adb shell input tap 950 2050
-  fi
-fi
+SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
+W=${SIZE%x*}; H=${SIZE#*x}
+echo "screen $W x $H, tapping blue next FAB"
+adb shell input tap $((W*12/100)) $((H*68/100))
 sleep 3
 dismiss_anr
 adb exec-out screencap -p > evidence/03-next-button-no-mtproto.png
@@ -149,7 +148,7 @@ gh api -X PUT "repos/${REPO}/contents/updates/latest.json" \
 
 # Wait until the raw manifest serves the test version
 for i in $(seq 1 36); do
-  V=$(curl -s "${MANIFEST_URL}?t=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
+  V=$(gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
   echo "manifest hokaVersion=$V"
   [ "$V" = "3" ] && break
   sleep 10
@@ -212,7 +211,7 @@ fi
 restore_manifest
 trap - EXIT
 for i in $(seq 1 36); do
-  V=$(curl -s "${MANIFEST_URL}?t=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
+  V=$(gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
   echo "restored manifest hokaVersion=$V"
   [ "$V" = "2" ] && break
   sleep 10

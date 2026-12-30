@@ -349,7 +349,7 @@ index e3a56fca3..4f819be67 100644
              appPaused = value;
              if (BuildVars.LOGS_ENABLED) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index b0e187109..d032188e9 100644
+index b0e187109..acc275185 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -122,6 +122,9 @@ import org.telegram.messenger.AccountInstance;
@@ -425,14 +425,13 @@ index b0e187109..d032188e9 100644
          if (!force) {
              long now = System.currentTimeMillis();
              if (Math.abs(now - SharedConfig.lastUpdateCheckTime) < TimeUnit.MINUTES.toMillis(30)
-@@ -7566,7 +7597,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -7566,7 +7597,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
              showUpdateActivity(UserConfig.selectedAccount, SharedConfig.pendingAppUpdate, true);
          }
          checkAppUpdate(false);
 -        RemoteUtils.init();
 +        if (HokaConfig.ENABLED) {
 +            HokaUpdater.onResume(this);
-+            HokaUpdater.check(this);
 +        } else {
 +            RemoteUtils.init();
 +        }
@@ -440,7 +439,7 @@ index b0e187109..d032188e9 100644
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
              ApplicationLoader.canDrawOverlays = Settings.canDrawOverlays(this);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
-index ef49242f3..a1af09f23 100644
+index ef49242f3..a0a270b02 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
 @@ -46,6 +46,7 @@ import android.graphics.Rect;
@@ -600,7 +599,17 @@ index ef49242f3..a1af09f23 100644
          }
  
          @Override
-@@ -2818,6 +2908,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2782,7 +2872,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+             if (name != null && countriesArray != null) {
+                 CountrySelectActivity.Country countryWithCode = null;
+                 for (int i = 0; i < countriesArray.size(); i++) {
+-                    if (countriesArray.get(i) != null && countriesArray.get(i).name.equals(country)) {
++                    if (countriesArray.get(i) != null && (countriesArray.get(i).name.equals(country)
++                            || country.equals(countriesArray.get(i).shortname))) {
+                         countryWithCode = countriesArray.get(i);
+                         break;
+                     }
+@@ -2818,6 +2909,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
  
          @Override
          public void onNextPressed(String code) {

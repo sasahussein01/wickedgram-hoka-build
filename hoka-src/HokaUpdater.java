@@ -28,7 +28,7 @@ import java.util.Locale;
  * update server (same pattern as Naqaa). CI publishes each release's APKs as
  * GitHub Release assets and writes updates/latest.json LAST; that file is
  * what this class fetches:
- *   https://raw.githubusercontent.com/sasahussein01/wickedgram-hoka-build/main/updates/latest.json
+ *   https://api.github.com/repos/sasahussein01/wickedgram-hoka-build/contents/updates/latest.json
  *
  * Flow when a newer hokaVersion exists for this device's ABI:
  *   1. FIRST ask for the "install unknown apps" permission
@@ -47,11 +47,15 @@ public final class HokaUpdater {
     private static JSONObject pendingUpdate;   // manifest entry waiting for permission
     private static AlertDialog showingDialog;
     private static boolean checking;
+    private static boolean checkedThisProcess;
 
     /** Call on every app open (LaunchActivity / HokaChatsActivity onCreate). */
     public static void check(Activity activity) {
-        if (checking || pendingUpdate != null) return;
+        // Once per process (= every app open); onResume only continues a
+        // pending forced update, so the GitHub API is not spammed.
+        if (checking || pendingUpdate != null || checkedThisProcess) return;
         checking = true;
+        checkedThisProcess = true;
         HokaApi.IO.execute(() -> {
             JSONObject update = fetchUpdate();
             activity.runOnUiThread(() -> {
@@ -79,6 +83,7 @@ public final class HokaUpdater {
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             conn.setRequestProperty("Cache-Control", "no-cache");
+            conn.setRequestProperty("Accept", "application/vnd.github.raw+json");
             if (conn.getResponseCode() != 200) return null;
             StringBuilder sb = new StringBuilder();
             try (InputStream in = conn.getInputStream()) {
