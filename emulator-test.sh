@@ -45,6 +45,11 @@ tap_text() {
 import re, sys
 xml = open(sys.argv[1], encoding='utf-8', errors='replace').read()
 needle = sys.argv[2]
+nodes = list(re.finditer(r'(?:text|content-desc)="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml))
+for m in nodes:
+    if m.group(1) == needle:
+        print((int(m.group(2))+int(m.group(4)))//2, (int(m.group(3))+int(m.group(5)))//2)
+        sys.exit(0)
 for m in re.finditer(r'(?:text|content-desc)="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
     if needle in m.group(1):
         print((int(m.group(2))+int(m.group(4)))//2, (int(m.group(3))+int(m.group(5)))//2)
