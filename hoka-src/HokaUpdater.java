@@ -49,7 +49,7 @@ public final class HokaUpdater {
     private static boolean checking;
     private static boolean checkedThisProcess;
 
-    /** Call on every app open (LaunchActivity / HokaChatsActivity onCreate). */
+    /** Call on every app open (LaunchActivity onCreate). */
     public static void check(Activity activity) {
         // Once per process (= every app open); onResume only continues a
         // pending forced update, so the GitHub API is not spammed.

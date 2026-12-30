@@ -123,18 +123,19 @@ public final class HokaAuth {
         return true;
     }
 
-    /** If a saved Supabase session exists (refreshing if needed), go straight to chats. */
+    /** If a saved Supabase session exists (refreshing if needed), open the
+     *  ORIGINAL Telegram dialogs page (MainTabsActivity/DialogsActivity). */
     public static void restoreSession(Activity activity) {
         HokaApi.Session existing = HokaApi.loadSession(activity);
         if (existing == null || existing.userId == null) return;
         if (existing.expiresAtMs > System.currentTimeMillis() + 60_000) {
             Log.d(HokaApi.TAG, "Saved Hoka session restored");
-            goToChats(activity);
+            goToOriginalDialogs(activity, existing, null);
         } else if (existing.refreshToken != null) {
             HokaApi.refresh(existing, (s, err) -> activity.runOnUiThread(() -> {
                 if (s != null) {
                     HokaApi.saveSession(activity, s);
-                    goToChats(activity);
+                    goToOriginalDialogs(activity, s, null);
                 } else {
                     HokaApi.clearSession(activity);
                     Log.w(HokaApi.TAG, "Saved Hoka session expired: " + err);
@@ -143,22 +144,38 @@ public final class HokaAuth {
         }
     }
 
-    /** Save session, make sure a profiles row exists, then open Hoka chats. */
+    /** Save session, make sure a profiles row exists, then open the
+     *  ORIGINAL Telegram dialogs page with Supabase data fed into it. */
     public static void finishLogin(Activity activity, HokaApi.Session session, String displayName) {
         HokaApi.saveSession(activity, session);
         HokaApi.ensureProfile(session, displayName, (ok, err) -> activity.runOnUiThread(() -> {
             if (!Boolean.TRUE.equals(ok)) {
                 Log.w(HokaApi.TAG, "ensureProfile failed: " + err);
             }
-            goToChats(activity);
+            goToOriginalDialogs(activity, session, displayName);
         }));
     }
 
-    public static void goToChats(Activity activity) {
-        Intent i = new Intent(activity, HokaChatsActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        activity.startActivity(i);
-        activity.finish();
+    /**
+     * Activate the original Telegram UI for this Hoka user, sync Supabase
+     * profiles/messages into the original Telegram storage, and land on the
+     * original DialogsActivity. The fabricated HokaChatsActivity /
+     * HokaChatActivity screens are deleted; no handmade chat page remains.
+     * If the original dialogs are already the root (session restore on
+     * relaunch), just sync in place instead of restarting.
+     */
+    public static void goToOriginalDialogs(Activity activity, HokaApi.Session session, String displayName) {
+        boolean wasActivated = org.telegram.messenger.UserConfig.getInstance(0).isClientActivated();
+        HokaBridge.activateTelegramUser(activity, session, displayName);
+        HokaBridge.startSync(activity);
+        boolean alreadyActivated = wasActivated && activity instanceof LaunchActivity
+                && !((LaunchActivity) activity).hokaIsLoginRoot();
+        if (alreadyActivated) {
+            Log.d(HokaApi.TAG, "Original Telegram dialogs already root; syncing in place");
+            return;
+        }
+        Log.d(HokaApi.TAG, "Opening original Telegram DialogsActivity (Hoka data)");
+        HokaBridge.openOriginalDialogs(activity);
     }
 
     /** Back to the original Telegram phone-number page (LaunchActivity hosts it). */

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Emulator evidence for Wickedgram Hoka v2:
+# Emulator evidence for Wickedgram Hoka v4:
 #  1. ORIGINAL Telegram phone-number page (LoginActivity.PhoneView) with the
 #     Google button inside it - real screenshots + UI dump.
 #  2. Tap Google (Credential Manager picker / no-account status).
@@ -131,6 +131,9 @@ trap restore_manifest EXIT
 
 gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d > evidence/manifest-original.json
 cat evidence/manifest-original.json
+ORIGINAL_VERSION=$(python3 -c "import json; print(json.load(open('evidence/manifest-original.json'))['hokaVersion'])")
+TEST_VERSION=$((ORIGINAL_VERSION + 1))
+echo "manifest original v$ORIGINAL_VERSION, test v$TEST_VERSION"
 python3 -c "import json; m=json.load(open('evidence/manifest-original.json')); assert m['apks']['x86_64']['url']; print('original manifest OK v', m['hokaVersion'])"
 python3 - <<'PY'
 import json
@@ -155,7 +158,7 @@ gh api -X PUT "repos/${REPO}/contents/updates/latest.json" \
 for i in $(seq 1 36); do
   V=$(gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
   echo "manifest hokaVersion=$V"
-  [ "$V" = "4" ] && break
+  [ "$V" = "$TEST_VERSION" ] && break
   sleep 10
 done
 
@@ -218,7 +221,7 @@ trap - EXIT
 for i in $(seq 1 36); do
   V=$(gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d | python3 -c "import sys,json; print(json.load(sys.stdin).get('hokaVersion',0))" 2>/dev/null)
   echo "restored manifest hokaVersion=$V"
-  [ "$V" = "2" ] && break
+  [ "$V" = "$ORIGINAL_VERSION" ] && break
   sleep 10
 done
 adb shell am force-stop "$PKG"

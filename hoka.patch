@@ -11,10 +11,10 @@ index 4bfba5184..4622d3b4a 100644
      implementation "io.noties.markwon:core:4.6.2"
      implementation "io.noties.markwon:ext-strikethrough:4.6.2"
 diff --git a/TMessagesProj/src/main/AndroidManifest.xml b/TMessagesProj/src/main/AndroidManifest.xml
-index 0ff9d2700..6e87c4266 100644
+index 0ff9d2700..dee263ef5 100644
 --- a/TMessagesProj/src/main/AndroidManifest.xml
 +++ b/TMessagesProj/src/main/AndroidManifest.xml
-@@ -130,6 +130,22 @@
+@@ -130,6 +130,13 @@
              android:name="com.exteragram.hook.runtime.HookInitProvider"
              tools:node="remove" />
  
@@ -22,22 +22,13 @@ index 0ff9d2700..6e87c4266 100644
 +             opens the original phone-number page (LoginActivity.PhoneView) with a
 +             Google sign-in button added inside it. MTProto is disabled in
 +             ApplicationLoader/ConnectionsManager; networking is Supabase only.
-+             The fabricated HokaLoginActivity screen was removed. -->
-+        <activity
-+            android:name="org.telegram.messenger.hoka.HokaChatsActivity"
-+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
-+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
-+            android:exported="false" />
-+        <activity
-+            android:name="org.telegram.messenger.hoka.HokaChatActivity"
-+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
-+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode"
-+            android:windowSoftInputMode="adjustResize"
-+            android:exported="false" />
++             The fabricated HokaLoginActivity/HokaChatsActivity/HokaChatActivity
++             screens were removed: after sign-in the original DialogsActivity
++             and ChatActivity are used, fed from Supabase by HokaBridge. -->
          <activity
              android:name="org.telegram.ui.LaunchActivity"
              android:theme="@style/Theme.TMessages.Start"
-@@ -141,6 +157,13 @@
+@@ -141,6 +148,13 @@
              android:exported="true">
              <intent-filter>
                  <action android:name="android.intent.action.MAIN" />
@@ -51,7 +42,7 @@ index 0ff9d2700..6e87c4266 100644
              </intent-filter>
              <intent-filter>
                  <action android:name="android.intent.action.SEND"/>
-@@ -532,7 +555,7 @@
+@@ -532,7 +546,7 @@
              </intent-filter>
          </receiver>
  
@@ -60,7 +51,7 @@ index 0ff9d2700..6e87c4266 100644
              <intent-filter>
                  <action android:name="android.intent.action.BOOT_COMPLETED" />
                  <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-@@ -543,7 +566,7 @@
+@@ -543,7 +557,7 @@
              </intent-filter>
          </receiver>
  
@@ -70,7 +61,7 @@ index 0ff9d2700..6e87c4266 100644
                  <action android:name="org.telegram.start" />
                  <action android:name="android.intent.action.BOOT_COMPLETED" />
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
-index 457c1c016..ba994173f 100644
+index 457c1c016..43731cbe0 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java
 @@ -221,9 +221,11 @@ public class ApplicationLoader extends Application implements Provider {
@@ -88,7 +79,7 @@ index 457c1c016..ba994173f 100644
                      }
                  }
              };
-@@ -256,6 +258,19 @@ public class ApplicationLoader extends Application implements Provider {
+@@ -256,6 +258,29 @@ public class ApplicationLoader extends Application implements Provider {
  
          SharedConfig.loadConfig();
          SharedPrefsHelper.init(applicationContext);
@@ -102,13 +93,23 @@ index 457c1c016..ba994173f 100644
 +            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
 +                UserConfig.getInstance(a).loadConfig();
 +            }
++            // Original Telegram pages (DialogsActivity/ChatActivity) need
++            // MessagesController/MessagesStorage; they read the local
++            // database that HokaBridge seeds from Supabase. Creating the
++            // controller does not connect to Telegram: ConnectionsManager
++            // MTProto init is blocked and every sendRequest is refused.
++            MessagesController.getInstance(0);
++            TLRPC.User hokaUser = UserConfig.getInstance(0).getCurrentUser();
++            if (hokaUser != null) {
++                MessagesController.getInstance(0).putUser(hokaUser, true);
++            }
 +            Log.d("HokaSupabase", "postInitApplication: Hoka UI init done, Telegram MTProto not started");
 +            return;
 +        }
          for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
              UserConfig.getInstance(a).loadConfig();
              MessagesController.getInstance(a);
-@@ -355,6 +370,31 @@ public class ApplicationLoader extends Application implements Provider {
+@@ -355,6 +380,31 @@ public class ApplicationLoader extends Application implements Provider {
          } catch (UnsatisfiedLinkError error) {
              throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
          }
@@ -140,6 +141,24 @@ index 457c1c016..ba994173f 100644
          SensitiveRequestSwitch.init(applicationContext);
          configureEmbeddedExteraHook();
          PluginsController.applyArtOpts();
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
+index dd5f4f35e..631f65302 100644
+--- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
+@@ -4466,6 +4466,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+     private final PluginsHooks hooks = PluginsController.getInstance();
+ 
+     public void sendMessage(SendMessageParams sendMessageParams) {
++        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
++            // Hoka: the ORIGINAL ChatActivity input field sends to the real
++            // hoka-chat Supabase server, never to Telegram/MTProto.
++            org.telegram.messenger.hoka.HokaBridge.sendFromOriginalChat(
++                    sendMessageParams.peer, sendMessageParams.message);
++            return;
++        }
+         SendMessageParams modifiedParams = hooks.executeSendMessageHook(currentAccount, sendMessageParams);
+         if (modifiedParams != null) {
+             sendMessageParams = modifiedParams;
 diff --git a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java b/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
 index e3a56fca3..4f819be67 100644
 --- a/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java
@@ -349,7 +368,7 @@ index e3a56fca3..4f819be67 100644
              appPaused = value;
              if (BuildVars.LOGS_ENABLED) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index b0e187109..acc275185 100644
+index b0e187109..227d3dabc 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -122,6 +122,9 @@ import org.telegram.messenger.AccountInstance;
@@ -378,9 +397,16 @@ index b0e187109..acc275185 100644
          if (PredictiveBackAnimationHelper.isEnabled()) {
              if (onBackAnimationCallback == null) {
                  onBackAnimationCallback =  new OnBackAnimationCallback() {
-@@ -1269,6 +1274,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -1268,7 +1273,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+         onUserLeaveHintListeners.remove(callback);
      }
  
++    /** Hoka: true while the original phone-number page is still the root. */
++    public boolean hokaIsLoginRoot() {
++        return !mainFragmentsStack.isEmpty()
++                && mainFragmentsStack.get(0) instanceof LoginActivity;
++    }
++
      private BaseFragment getClientNotActivatedFragment() {
 +        if (HokaConfig.ENABLED) {
 +            // Hoka: open directly on the ORIGINAL Telegram phone-number
@@ -391,7 +417,7 @@ index b0e187109..acc275185 100644
          if (LoginActivity.loadCurrentState(false, currentAccount).getInt("currentViewNum", 0) != 0) {
              return new LoginActivity();
          }
-@@ -1726,6 +1737,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -1726,6 +1743,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
  
      @SuppressLint("Range")
      private boolean handleIntent(Intent intent, boolean isNew, boolean restore, boolean fromPassword, Browser.Progress progress, boolean rebuildFragments, boolean openedTelegram) {
@@ -415,7 +441,7 @@ index b0e187109..acc275185 100644
          if (GiftInfoBottomSheet.handleIntent(intent, progress)) {
              return true;
          }
-@@ -6342,6 +6370,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6342,6 +6376,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
      }
  
      public void checkAppUpdate(boolean force, Browser.Progress progress) {
@@ -425,7 +451,7 @@ index b0e187109..acc275185 100644
          if (!force) {
              long now = System.currentTimeMillis();
              if (Math.abs(now - SharedConfig.lastUpdateCheckTime) < TimeUnit.MINUTES.toMillis(30)
-@@ -7566,7 +7597,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -7566,7 +7603,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
              showUpdateActivity(UserConfig.selectedAccount, SharedConfig.pendingAppUpdate, true);
          }
          checkAppUpdate(false);

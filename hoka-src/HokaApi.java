@@ -318,6 +318,12 @@ public final class HokaApi {
     }
 
     public static void sendMessage(Session s, String peerId, String body, Callback<JSONObject> cb) {
+        sendMessage(s, peerId, body, null, cb);
+    }
+
+    /** clientId: optional client-generated UUID stored as the row id, so the
+     *  original Telegram UI local row and the server row share one identity. */
+    public static void sendMessage(Session s, String peerId, String body, String clientId, Callback<JSONObject> cb) {
         IO.execute(() -> {
             try {
                 JSONObject row = new JSONObject()
@@ -325,6 +331,7 @@ public final class HokaApi {
                         .put("receiver_id", peerId)
                         .put("body", body)
                         .put("is_encrypted", false);
+                if (clientId != null) row.put("id", clientId);
                 Resp r = http("POST", "/rest/v1/direct_messages", s.accessToken, row, true);
                 if (r.code != 200 && r.code != 201) { cb.onResult(null, errorOf(r)); return; }
                 JSONArray arr = new JSONArray(r.body);
