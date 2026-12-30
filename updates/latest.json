@@ -1,8 +1,13 @@
 {
-  "hokaVersion": 7,
-  "versionName": "test-forced-update",
-  "notesAr": "اختبار التحديث الإجباري على المحاكي فقط (x86_64).",
+  "hokaVersion": 6,
+  "versionName": "6.0-hoka",
+  "notesAr": "قائمة المحادثات الأصلية ببيانات حقيقية، جهات اتصال وبحث وبدء محادثة، مجموعات حقيقية إنشاء وإرسال، رد وتعديل وحذف وعلامات قراءة وحضور وإشعارات، بنفس ستايل تيليجرام الأصلي وعلى خادم Hoka.",
   "apks": {
+    "arm64-v8a": {
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v6/wickedgram-hoka-v6-arm64-v8a.apk",
+      "sha256": "6aabba6c61725a58c5111daa26e93fee72fbf7f06328ac72a285ef035d6e7b0c",
+      "size": 77805890
+    },
     "x86_64": {
       "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v6/wickedgram-hoka-v6-x86_64.apk",
       "sha256": "6cb72b1f91ba632e8960cc55a6b7774bbc69e0565ef0f9fe300453543eacbbc3",
