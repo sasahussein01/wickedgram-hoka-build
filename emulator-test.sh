@@ -61,11 +61,25 @@ PY
   return 1
 }
 
+dismiss_anr() {
+  for i in 1 2 3 4 5; do
+    dump_ui ui-anr.xml
+    if grep -q "isn't responding" evidence/ui-anr.xml; then
+      tap_text evidence/ui-anr.xml "Close app" || tap_text evidence/ui-anr.xml "Wait" || true
+      sleep 3
+    else
+      break
+    fi
+  done
+}
+
 # --- 1. Original phone-number page with Google button ---
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
+adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
+adb shell settings put system system_locales ar-EG || true
 launch_app
 sleep 10
-dump_ui ui-00.xml
-tap_text evidence/ui-00.xml "Wait" && sleep 5 && launch_app && sleep 8
+dismiss_anr
 adb exec-out screencap -p > evidence/01-original-phone-page-google.png
 dump_ui ui-01-phone-page.xml
 grep -o 'text="[^"]*"' evidence/ui-01-phone-page.xml | sort -u | tee evidence/ui-01-texts.txt
@@ -92,6 +106,7 @@ if ! tap_text evidence/ui-03-before-next.xml "تم"; then
   fi
 fi
 sleep 3
+dismiss_anr
 adb exec-out screencap -p > evidence/03-next-button-no-mtproto.png
 dump_ui ui-03-next.xml
 tap_text evidence/ui-03-next.xml "حسنًا" || adb shell input keyevent 4
@@ -110,8 +125,9 @@ restore_manifest() {
 }
 trap restore_manifest EXIT
 
-curl -s "${MANIFEST_URL}?t=$(date +%s)" -o evidence/manifest-original.json
+gh api "repos/${REPO}/contents/updates/latest.json" --jq .content | base64 -d > evidence/manifest-original.json
 cat evidence/manifest-original.json
+python3 -c "import json; m=json.load(open('evidence/manifest-original.json')); assert m['apks']['x86_64']['url']; print('original manifest OK v', m['hokaVersion'])"
 python3 - <<'PY'
 import json
 m = json.load(open('evidence/manifest-original.json', encoding='utf-8'))
@@ -144,6 +160,7 @@ adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES deny || true
 adb shell am force-stop "$PKG"
 launch_app
 sleep 10
+dismiss_anr
 adb exec-out screencap -p > evidence/04-update-permission-first.png
 dump_ui ui-04-permission.xml
 grep -o 'text="[^"]*"' evidence/ui-04-permission.xml | sort -u | tee evidence/ui-04-texts.txt
@@ -161,6 +178,7 @@ adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow || true
 adb shell am force-stop "$PKG"
 launch_app
 sleep 10
+dismiss_anr
 adb exec-out screencap -p > evidence/06-forced-update-dialog.png
 dump_ui ui-06-forced.xml
 grep -o 'text="[^"]*"' evidence/ui-06-forced.xml | sort -u | tee evidence/ui-06-texts.txt
@@ -202,6 +220,7 @@ done
 adb shell am force-stop "$PKG"
 launch_app
 sleep 10
+dismiss_anr
 adb exec-out screencap -p > evidence/10-login-after-restore.png
 dump_ui ui-10-restored.xml
 
