@@ -30,7 +30,12 @@ jobs:
           git apply ../hoka.patch
           mkdir -p TMessagesProj/src/main/java/org/telegram/messenger/hoka
           cp ../hoka-src/*.java TMessagesProj/src/main/java/org/telegram/messenger/hoka/
-          cp ../hoka-signing.jks TMessagesProj/config/exteraGram.jks
+          keytool -genkeypair -keystore TMessagesProj/config/exteraGram.jks -alias hoka \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass hoka123456 -keypass hoka123456 \
+            -dname "CN=Hoka Wickedgram, O=Hoka, C=EG"
+          keytool -list -v -keystore TMessagesProj/config/exteraGram.jks -alias hoka \
+            -storepass hoka123456 | grep -E "SHA1:|SHA256:" | tee signing-info.txt
           cat > API_KEYS <<'EOF'
           APP_ID = 12345
           APP_HASH = "0123456789abcdef0123456789abcdef"
@@ -66,7 +71,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wickedgram-hoka-apks
-          path: app/TMessagesProj/build/outputs/apk/**/*.apk
+          path: |
+            app/TMessagesProj/build/outputs/apk/**/*.apk
+            app/signing-info.txt
           if-no-files-found: error
 
   emulator-test:
