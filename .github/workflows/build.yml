@@ -2,8 +2,6 @@ name: Wickedgram Hoka build + emulator test
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
