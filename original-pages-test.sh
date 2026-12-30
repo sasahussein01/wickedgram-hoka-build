@@ -13,6 +13,10 @@ sha256sum "$APK" | tee -a evidence/apk.txt
 
 adb wait-for-device
 adb install -r "$APK" | tee evidence/install.txt
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+adb shell pm grant "$PKG" android.permission.READ_CONTACTS || true
+adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
+adb shell pm grant "$PKG" android.permission.CAMERA || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
 adb logcat -c
@@ -102,6 +106,9 @@ rm -f evidence/hoka_session.xml
 adb logcat -c
 launch_app
 sleep 15
+dump_ui ui-00-permission.xml
+tap_text evidence/ui-00-permission.xml "Allow" || true
+sleep 3
 adb exec-out screencap -p > evidence/01-original-dialogs.png
 dump_ui ui-01-dialogs.xml
 cat evidence/ui-01-dialogs-texts.txt
