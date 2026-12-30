@@ -52,7 +52,7 @@ adb pull /sdcard/ui-login2.xml evidence/ui-login2.xml
 python3 - <<'PY' > evidence/tap-browser.txt
 import re
 xml = open('evidence/ui-login2.xml', encoding='utf-8', errors='replace').read()
-m = re.search(r'text="[^"]*من المتصفح[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+m = re.search(r'text="[^"]*المتصفح[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
 if m:
     print((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2)
 else:
@@ -66,6 +66,36 @@ if [ -n "$TAP_X" ]; then
   adb shell dumpsys activity activities | grep -A2 -i "topResumedActivity\|mResumedActivity" | head -n 20 > evidence/browser-activity.txt || true
   adb shell input keyevent 4
   sleep 2
+fi
+
+# Email login with wrong credentials: proves the app reaches the real
+# Supabase Auth server (error comes back from hoka-chat, not localhost).
+adb shell am start -n com.wickedgram.messenger/org.telegram.messenger.hoka.HokaLoginActivity
+sleep 3
+adb shell uiautomator dump /sdcard/ui-email.xml
+adb pull /sdcard/ui-email.xml evidence/ui-email.xml
+python3 - <<'PYEOF' > evidence/tap-email.txt
+import re
+xml = open('evidence/ui-email.xml', encoding='utf-8', errors='replace').read()
+for label in ['البريد الإلكتروني', 'كلمة المرور', 'تسجيل الدخول']:
+    m = re.search(r'(?:text|hint)="' + label + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+    if not m:
+        m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*(?:text|hint)="' + label + '"', xml)
+    print((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2) if m else print('')
+PYEOF
+cat evidence/tap-email.txt
+EMAIL_X=$(sed -n 1p evidence/tap-email.txt | cut -d' ' -f1); EMAIL_Y=$(sed -n 1p evidence/tap-email.txt | cut -d' ' -f2)
+PASS_X=$(sed -n 2p evidence/tap-email.txt | cut -d' ' -f1); PASS_Y=$(sed -n 2p evidence/tap-email.txt | cut -d' ' -f2)
+LOGIN_X=$(sed -n 3p evidence/tap-email.txt | cut -d' ' -f1); LOGIN_Y=$(sed -n 3p evidence/tap-email.txt | cut -d' ' -f2)
+if [ -n "$EMAIL_X" ] && [ -n "$PASS_X" ] && [ -n "$LOGIN_X" ]; then
+  adb shell input tap "$EMAIL_X" "$EMAIL_Y"; sleep 1
+  adb shell input text "hoka-test@example.org"; sleep 1
+  adb shell input tap "$PASS_X" "$PASS_Y"; sleep 1
+  adb shell input text "wrong-password-123"; sleep 1
+  adb shell input keyevent 111; sleep 1
+  adb shell input tap "$LOGIN_X" "$LOGIN_Y"
+  sleep 6
+  adb exec-out screencap -p > evidence/05-email-login-server-response.png
 fi
 
 # Relaunch app and collect network/log evidence
