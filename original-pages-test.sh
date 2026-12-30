@@ -82,9 +82,22 @@ launch_app
 sleep 8
 adb shell am force-stop "$PKG"
 adb push evidence/hoka_session.xml /data/local/tmp/hoka_session.xml
-adb shell run-as "$PKG" mkdir -p shared_prefs
-adb shell run-as "$PKG" cp /data/local/tmp/hoka_session.xml shared_prefs/hoka_session.xml
-adb shell run-as "$PKG" ls -la shared_prefs/ | tee evidence/prefs.txt
+# Inject the session: try root (emulator), fall back to run-as (debuggable).
+adb root || true
+sleep 3
+adb wait-for-device
+APP_UID=$(adb shell dumpsys package "$PKG" | grep -oE "userId=[0-9]+" | head -1 | cut -d= -f2)
+echo "app uid: $APP_UID"
+adb shell mkdir -p "/data/data/$PKG/shared_prefs" || true
+adb shell cp /data/local/tmp/hoka_session.xml "/data/data/$PKG/shared_prefs/hoka_session.xml" || \
+  adb shell run-as "$PKG" cp /data/local/tmp/hoka_session.xml shared_prefs/hoka_session.xml || true
+if [ -n "$APP_UID" ]; then
+  adb shell chown "$APP_UID:$APP_UID" "/data/data/$PKG/shared_prefs/hoka_session.xml" || true
+  adb shell chmod 660 "/data/data/$PKG/shared_prefs/hoka_session.xml" || true
+fi
+adb shell ls -la "/data/data/$PKG/shared_prefs/" | tee evidence/prefs.txt || \
+  adb shell run-as "$PKG" ls -la shared_prefs/ | tee evidence/prefs.txt
+grep -q "hoka_session.xml" evidence/prefs.txt || { echo "SESSION_INJECT_FAILED"; exit 1; }
 rm -f evidence/hoka_session.xml
 adb logcat -c
 launch_app
@@ -92,6 +105,13 @@ sleep 15
 adb exec-out screencap -p > evidence/01-original-dialogs.png
 dump_ui ui-01-dialogs.xml
 cat evidence/ui-01-dialogs-texts.txt
+if grep -q "رقم هاتفك" evidence/ui-01-dialogs-texts.txt; then
+  echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
+  adb logcat -d > evidence/logcat-full.txt
+  grep -i "HokaSupabase" evidence/logcat-full.txt || true
+  exit 1
+fi
+echo "ORIGINAL_DIALOGS_REACHED"
 
 # --- Open a real conversation in the original ChatActivity ---
 PEER_NAME=$(python3 -c "import json; p=json.load(open('evidence/peers.json')); print(p[0].get('display_name') or p[0].get('username') or '')")
@@ -171,6 +191,9 @@ adb shell pidof "$PKG" > evidence/pid.txt || true
 adb logcat -d > evidence/logcat-full.txt
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
+grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
+if [ -s evidence/logcat-fatal.txt ]; then echo "FATAL_FOUND"; cat evidence/logcat-fatal.txt; exit 1; fi
+echo "ORIGINAL_PAGES_TEST_OK"
 echo "=== Hoka log lines ==="
 cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
