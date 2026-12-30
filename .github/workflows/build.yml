@@ -17,9 +17,9 @@ permissions:
   contents: write
 
 env:
-  HOKA_BUILD_NUMBER: "2"
-  HOKA_VERSION_NAME: "2.0-hoka"
-  HOKA_NOTES_AR: "صفحة رقم الهاتف الأصلية من Telegram مع زر تسجيل الدخول بحساب Google داخلها، وتحديثات إجبارية داخل البرنامج نفسه."
+  HOKA_BUILD_NUMBER: "3"
+  HOKA_VERSION_NAME: "3.0-hoka"
+  HOKA_NOTES_AR: "زر تسجيل الدخول بحساب Google الرسمي الأبيض بشعار Google الملون داخل صفحة رقم الهاتف الأصلية، ودخول وشات على خادم Hoka الحقيقي."
 
 jobs:
   build:

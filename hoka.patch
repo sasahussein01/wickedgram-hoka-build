@@ -439,7 +439,7 @@ index b0e187109..acc275185 100644
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
              ApplicationLoader.canDrawOverlays = Settings.canDrawOverlays(this);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
-index ef49242f3..a0a270b02 100644
+index ef49242f3..097469ab2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java
 @@ -46,6 +46,7 @@ import android.graphics.Rect;
@@ -450,16 +450,17 @@ index ef49242f3..a0a270b02 100644
  import android.graphics.drawable.Drawable;
  import android.net.ConnectivityManager;
  import android.net.Uri;
-@@ -126,6 +127,8 @@ import org.telegram.PhoneFormat.PhoneFormat;
+@@ -126,6 +127,9 @@ import org.telegram.PhoneFormat.PhoneFormat;
  import org.telegram.messenger.AccountInstance;
  import org.telegram.messenger.AndroidUtilities;
  import org.telegram.messenger.ApplicationLoader;
 +import org.telegram.messenger.hoka.HokaAuth;
 +import org.telegram.messenger.hoka.HokaConfig;
++import org.telegram.messenger.hoka.HokaGoogleLogo;
  import org.telegram.messenger.AuthTokensHelper;
  import org.telegram.messenger.BillingController;
  import org.telegram.messenger.BuildVars;
-@@ -817,7 +820,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -817,7 +821,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
          proxyButtonView.setContentDescription(getString(R.string.AccDescrMoreOptions));
          proxyButtonView.setPadding(padding, padding, padding, padding);
          proxyButtonView.setAlpha(1f);
@@ -468,7 +469,7 @@ index ef49242f3..a0a270b02 100644
          sizeNotifierFrameLayout.addView(proxyButtonView, LayoutHelper.createFrame(32, 32, Gravity.RIGHT | Gravity.TOP, 16, 16, 16, 16));
  
          radialProgressView = new RadialProgressView(context);
-@@ -1904,6 +1907,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -1904,6 +1908,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
          private int chevronRightFilterColor, chevronRightSelectorColor;
          private CheckBoxCell syncContactsBox;
          private CheckBoxCell testBackendCheckBox;
@@ -479,7 +480,7 @@ index ef49242f3..a0a270b02 100644
  
          @CountryState
          private int countryState = COUNTRY_STATE_NOT_SET_OR_VALID;
-@@ -2047,6 +2054,58 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2047,6 +2055,59 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
              phoneOutlineView.setText(getString(R.string.PhoneNumber));
              addView(phoneOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 58, 16, 8, 16, 8));
  
@@ -496,7 +497,8 @@ index ef49242f3..a0a270b02 100644
 +                addView(hokaDivider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 16, 16, 0));
 +
 +                hokaGoogleButton = new TextView(context);
-+                hokaGoogleButton.setText("G   تسجيل الدخول بحساب Google");
++                hokaGoogleButton.setText("تسجيل الدخول بحساب Google");
++                HokaGoogleLogo.styleButton(hokaGoogleButton, getResources().getDisplayMetrics().density);
 +                hokaGoogleButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
 +                hokaGoogleButton.setTypeface(AndroidUtilities.bold());
 +                hokaGoogleButton.setGravity(Gravity.CENTER);
@@ -538,7 +540,7 @@ index ef49242f3..a0a270b02 100644
              plusTextView = new TextView(context);
              plusTextView.setText("+");
              plusTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-@@ -2397,7 +2456,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2397,7 +2458,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
              phoneNumberHintButton.setImageResource(R.drawable.menu_phone);
              phoneNumberHintButton.setScaleType(ImageView.ScaleType.CENTER);
              phoneNumberHintButton.setContentDescription(getString(R.string.PhoneNumber));
@@ -547,7 +549,7 @@ index ef49242f3..a0a270b02 100644
              phoneNumberHintButton.setOnClickListener(v -> requestPhoneNumberHint());
              linearLayout.addView(phoneNumberHintButton, LayoutHelper.createLinear(36, 36, 8, 0, -8, 0));
  
-@@ -2500,6 +2559,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2500,6 +2561,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
  
              if (country != null) {
                  setCountry(languageMap, country.toUpperCase());
@@ -558,7 +560,7 @@ index ef49242f3..a0a270b02 100644
              } else {
                  TLRPC.TL_help_getNearestDc req = new TLRPC.TL_help_getNearestDc();
                  getAccountInstance().getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-@@ -2529,6 +2592,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2529,6 +2594,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
          }
  
          private void loadCountries() {
@@ -570,19 +572,15 @@ index ef49242f3..a0a270b02 100644
              TLRPC.TL_help_getCountriesList req = new TLRPC.TL_help_getCountriesList();
              req.lang_code = LocaleController.getInstance().getCurrentLocaleInfo() != null ? LocaleController.getInstance().getCurrentLocaleInfo().getLangCode() : Locale.getDefault().getCountry();
              getConnectionsManager().sendRequest(req, (response, error) -> {
-@@ -2665,6 +2733,28 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2665,6 +2735,24 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
  
              phoneOutlineView.updateColor();
              countryOutlineView.updateColor();
 +
 +            if (hokaGoogleButton != null) {
-+                GradientDrawable googleBg = new GradientDrawable();
-+                googleBg.setShape(GradientDrawable.RECTANGLE);
-+                googleBg.setCornerRadius(dp(12));
-+                googleBg.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-+                googleBg.setStroke(Math.max(1, dp(1)), Theme.getColor(Theme.key_windowBackgroundWhiteInputField));
-+                hokaGoogleButton.setBackground(googleBg);
-+                hokaGoogleButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
++                // Official Google button: white surface + colored G logo,
++                // independent of the Telegram theme (light or dark).
++                HokaGoogleLogo.styleButton(hokaGoogleButton, getResources().getDisplayMetrics().density);
 +            }
 +            if (hokaBrowserButton != null) {
 +                hokaBrowserButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
@@ -599,7 +597,7 @@ index ef49242f3..a0a270b02 100644
          }
  
          @Override
-@@ -2782,7 +2872,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2782,7 +2870,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
              if (name != null && countriesArray != null) {
                  CountrySelectActivity.Country countryWithCode = null;
                  for (int i = 0; i < countriesArray.size(); i++) {
@@ -609,7 +607,7 @@ index ef49242f3..a0a270b02 100644
                          countryWithCode = countriesArray.get(i);
                          break;
                      }
-@@ -2818,6 +2909,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
+@@ -2818,6 +2907,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
  
          @Override
          public void onNextPressed(String code) {
