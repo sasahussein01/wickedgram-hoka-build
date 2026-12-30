@@ -8,6 +8,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.Toast;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -335,6 +338,7 @@ public final class HokaBridge {
                 msg.out = out;
                 msg.unread = !out && (m.isNull("read_at") || m.optString("read_at").isEmpty());
                 msg.message = m.optString("body", "");
+                decodeMedia(ctx, msg);
                 if (!m.isNull("edited_at") && !m.optString("edited_at").isEmpty()) {
                     msg.edit_date = parseDate(m.optString("edited_at"));
                 }
@@ -629,6 +633,7 @@ public final class HokaBridge {
                 msg.out = out;
                 msg.unread = false;
                 msg.message = m.optString("body", "");
+                decodeMedia(ctx, msg);
                 if (!m.isNull("edited_at") && !m.optString("edited_at").isEmpty()) {
                     msg.edit_date = parseDate(m.optString("edited_at"));
                 }
@@ -709,5 +714,167 @@ public final class HokaBridge {
                             .postNotificationName(NotificationCenter.chatDidCreated, chatId);
                     syncNow(ctx);
                 }));
+    }
+
+    // ------------------------------------------------------------------ media
+    // Storage bucket creation is denied by RLS on hoka-chat, so small media
+    // (photos compressed, voice, small files) travel base64-encoded in the
+    // message body with a HOKA1 marker, stored on the real Supabase server,
+    // and are decoded back into the ORIGINAL Telegram media UI on sync.
+    private static final String MEDIA_PREFIX = "HOKA1:";
+    private static final int MEDIA_MAX_RAW = 700 * 1024;
+
+    private static void decodeMedia(Context ctx, TLRPC.TL_message msg) {
+        try {
+            String body = msg.message;
+            if (body == null || !body.startsWith(MEDIA_PREFIX)) return;
+            int nl = body.indexOf('\n');
+            if (nl < 0) return;
+            String header = body.substring(MEDIA_PREFIX.length(), nl);
+            String[] parts = header.split(":", 5);
+            if (parts.length < 5) return;
+            String kind = parts[0];
+            String mime = parts[1];
+            String name = parts[2];
+            int w = 0, h = 0, duration = 0;
+            try {
+                String[] wh = parts[3].split("x");
+                w = Integer.parseInt(wh[0]); h = Integer.parseInt(wh[1]);
+                duration = Integer.parseInt(parts[4]);
+            } catch (Exception ignored) {}
+            String caption = "";
+            String payload = body.substring(nl + 1);
+            int capEnd = payload.indexOf('\n');
+            if (capEnd >= 0) {
+                caption = payload.substring(0, capEnd);
+                payload = payload.substring(capEnd + 1);
+            }
+            java.io.File dir = new java.io.File(ctx.getCacheDir(), "hoka_media");
+            if (!dir.exists()) dir.mkdirs();
+            String ext = name.contains(".") ? name.substring(name.lastIndexOf('.')) : ".bin";
+            java.io.File file = new java.io.File(dir, "hoka_" + msg.id + ext);
+            if (!file.exists() || file.length() == 0) {
+                byte[] data = Base64.decode(payload, Base64.DEFAULT);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
+                    fos.write(data);
+                }
+            }
+            msg.message = caption;
+            msg.attachPath = file.getAbsolutePath();
+            if ("photo".equals(kind)) {
+                TLRPC.TL_messageMediaPhoto media = new TLRPC.TL_messageMediaPhoto();
+                TLRPC.TL_photo photo = new TLRPC.TL_photo();
+                photo.id = msg.id;
+                photo.date = msg.date;
+                photo.file_reference = new byte[0];
+                TLRPC.TL_photoSize size = new TLRPC.TL_photoSize();
+                size.type = "x";
+                size.w = w > 0 ? w : 800;
+                size.h = h > 0 ? h : 600;
+                size.size = (int) file.length();
+                TLRPC.TL_fileLocationToBeDeprecated loc = new TLRPC.TL_fileLocationToBeDeprecated();
+                loc.volume_id = msg.id;
+                loc.local_id = 1;
+                size.location = loc;
+                photo.sizes.add(size);
+                media.photo = photo;
+                msg.media = media;
+            } else {
+                TLRPC.TL_messageMediaDocument media = new TLRPC.TL_messageMediaDocument();
+                TLRPC.TL_document doc = new TLRPC.TL_document();
+                doc.id = msg.id;
+                doc.date = msg.date;
+                doc.file_reference = new byte[0];
+                doc.mime_type = mime;
+                doc.size = file.length();
+                doc.localPath = file.getAbsolutePath();
+                TLRPC.TL_documentAttributeFilename fn = new TLRPC.TL_documentAttributeFilename();
+                fn.file_name = name;
+                doc.attributes.add(fn);
+                if ("voice".equals(kind) || "audio".equals(kind)) {
+                    TLRPC.TL_documentAttributeAudio audio = new TLRPC.TL_documentAttributeAudio();
+                    audio.voice = "voice".equals(kind);
+                    audio.duration = duration;
+                    doc.attributes.add(audio);
+                }
+                if (w > 0 && h > 0) {
+                    TLRPC.TL_documentAttributeImageSize img = new TLRPC.TL_documentAttributeImageSize();
+                    img.w = w; img.h = h;
+                    doc.attributes.add(img);
+                }
+                media.document = doc;
+                msg.media = media;
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka media decode failed", e);
+        }
+    }
+
+    /** Send photo/voice/file from the original ChatActivity attach/voice UI. */
+    public static void sendMediaFromOriginalChat(long peer, String path, String caption,
+                                                 MessageObject replyTo,
+                                                 java.util.HashMap<String, String> params) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null || path == null) return;
+        new Thread(() -> {
+            try {
+                java.io.File file = new java.io.File(path);
+                if (!file.exists()) {
+                    AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                            "الملف غير موجود", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                String name = file.getName();
+                String lower = name.toLowerCase(Locale.US);
+                boolean isImage = lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                        || lower.endsWith(".png") || lower.endsWith(".webp");
+                boolean isVoice = lower.endsWith(".ogg") || lower.endsWith(".opus")
+                        || (params != null && params.containsKey("duration"));
+                String kind = isImage ? "photo" : (isVoice ? "voice" : "file");
+                String mime = isImage ? "image/jpeg"
+                        : isVoice ? "audio/ogg" : "application/octet-stream";
+                byte[] data;
+                int w = 0, h = 0, duration = 0;
+                if (params != null && params.get("duration") != null) {
+                    try { duration = Integer.parseInt(params.get("duration")); } catch (Exception ignored) {}
+                }
+                if (isImage) {
+                    Bitmap bmp = BitmapFactory.decodeFile(path);
+                    if (bmp == null) throw new Exception("decode image failed");
+                    int max = 1280;
+                    if (bmp.getWidth() > max || bmp.getHeight() > max) {
+                        float scale = Math.min((float) max / bmp.getWidth(), (float) max / bmp.getHeight());
+                        bmp = Bitmap.createScaledBitmap(bmp,
+                                Math.max(1, (int) (bmp.getWidth() * scale)),
+                                Math.max(1, (int) (bmp.getHeight() * scale)), true);
+                    }
+                    w = bmp.getWidth(); h = bmp.getHeight();
+                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, baos);
+                    data = baos.toByteArray();
+                    if (!lower.endsWith(".jpg") && !lower.endsWith(".jpeg")) name = name + ".jpg";
+                } else {
+                    data = java.nio.file.Files.readAllBytes(file.toPath());
+                }
+                if (data.length > MEDIA_MAX_RAW) {
+                    AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                            "الملف كبير على خادم Hoka حاليًا (الحد حوالي 700KB للوسائط)",
+                            Toast.LENGTH_LONG).show());
+                    return;
+                }
+                String safeName = name.replace(":", "_").replace("\n", "_");
+                String safeCaption = caption == null ? "" : caption.replace("\n", " ");
+                String body = MEDIA_PREFIX + kind + ":" + mime + ":" + safeName + ":"
+                        + w + "x" + h + ":" + duration + "\n" + safeCaption + "\n"
+                        + Base64.encodeToString(data, Base64.NO_WRAP);
+                AndroidUtilities.runOnUIThread(() ->
+                        sendFromOriginalChat(peer, body, replyTo));
+            } catch (Exception e) {
+                Log.w(HokaApi.TAG, "Hoka media send failed", e);
+                AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                        "فشل إرسال الوسائط إلى خادم Hoka: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 }

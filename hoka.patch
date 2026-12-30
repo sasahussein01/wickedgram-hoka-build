@@ -195,7 +195,7 @@ index 7587bd26e..eff04059c 100644
              TLRPC.TL_messages_createChat req = new TLRPC.TL_messages_createChat();
              req.title = title;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index dd5f4f35e..24ac71882 100644
+index dd5f4f35e..2aa5b07f4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 @@ -3076,6 +3076,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
@@ -210,16 +210,30 @@ index dd5f4f35e..24ac71882 100644
          if (params == null) {
              params = new HashMap<>();
          }
-@@ -4466,6 +4471,14 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+@@ -4466,6 +4471,28 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
      private final PluginsHooks hooks = PluginsController.getInstance();
  
      public void sendMessage(SendMessageParams sendMessageParams) {
 +        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
 +            // Hoka: the ORIGINAL ChatActivity input field sends to the real
 +            // hoka-chat Supabase server, never to Telegram/MTProto.
-+            org.telegram.messenger.hoka.HokaBridge.sendFromOriginalChat(
-+                    sendMessageParams.peer, sendMessageParams.message,
-+                    sendMessageParams.replyToMsg);
++            if (sendMessageParams.path != null && !sendMessageParams.path.isEmpty()) {
++                org.telegram.messenger.hoka.HokaBridge.sendMediaFromOriginalChat(
++                        sendMessageParams.peer, sendMessageParams.path,
++                        sendMessageParams.caption != null ? sendMessageParams.caption
++                                : sendMessageParams.message,
++                        sendMessageParams.replyToMsg, sendMessageParams.params);
++            } else if (sendMessageParams.location != null) {
++                org.telegram.messenger.hoka.HokaBridge.sendFromOriginalChat(
++                        sendMessageParams.peer,
++                        "📍 موقع: " + sendMessageParams.location.geo.lat + ", "
++                                + sendMessageParams.location.geo._long,
++                        sendMessageParams.replyToMsg);
++            } else {
++                org.telegram.messenger.hoka.HokaBridge.sendFromOriginalChat(
++                        sendMessageParams.peer, sendMessageParams.message,
++                        sendMessageParams.replyToMsg);
++            }
 +            return;
 +        }
          SendMessageParams modifiedParams = hooks.executeSendMessageHook(currentAccount, sendMessageParams);
