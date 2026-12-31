@@ -191,3 +191,18 @@ jobs:
           grep -rn "ProfileGiftsContainer" $J/org/telegram/ui/ProfileActivity.java $J/org/telegram/ui/ProfileActivity2.java 2>/dev/null | head
           echo "=== SendGiftSheet ==="
           grep -n "class SendGiftSheet\|sendGift\|StarsController" $J/org/telegram/ui/Gifts/SendGiftSheet.java | head -30
+
+      - name: Round 8 stars controller
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== StarsController gifts ==="
+          grep -n "loadStarGifts\|starGifts\|class GiftsList\|getProfileGiftsList\|starGiftsLoaded" $J/org/telegram/ui/Stars/StarsController.java | head -50
+          sed -n '/public void loadStarGifts/,/^    }/p' $J/org/telegram/ui/Stars/StarsController.java | head -70
+          echo "=== StarGift base fields ==="
+          sed -n '19,140p' $J/org/telegram/tgnet/tl/TL_stars.java
+          echo "=== GiftsList ==="
+          sed -n '/public class GiftsList/,/^    }/p' $J/org/telegram/ui/Stars/StarsController.java | head -90
+          echo "=== SettingsActivity onClick 1..3 + fill head ==="
+          sed -n '837,915p' $J/org/telegram/ui/SettingsActivity.java
