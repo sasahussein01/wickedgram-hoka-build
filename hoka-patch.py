@@ -469,6 +469,27 @@ def paid_reaction(src):
         }""", "star reaction on Hoka")
 patch("org/telegram/ui/Stars/StarsController.java", paid_reaction, "star reactions")
 
+
+
+# 16) Gift Premium/Stars sheet buy action sends Hoka stars.
+def buy_gift_stars(src):
+    return must_replace(src,
+        "    public void buyGift(Activity activity, TL_stars.TL_starsGiftOption option, long user_id, Utilities.Callback2<Boolean, String> whenDone) {",
+        """    public void buyGift(Activity activity, TL_stars.TL_starsGiftOption option, long user_id, Utilities.Callback2<Boolean, String> whenDone) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            String receiver = org.telegram.messenger.hoka.HokaBridge.uuidForPeer(user_id);
+            if (receiver == null || option == null) {
+                if (whenDone != null) whenDone.run(false, "المستلم غير معروف على سيرفر Hoka");
+                return;
+            }
+            org.telegram.messenger.hoka.HokaStars.sendStars(receiver, option.stars,
+                    (ok, msg) -> {
+                        if (whenDone != null) whenDone.run(ok, ok ? null : msg);
+                    });
+            return;
+        }""", "buyGift sends Hoka stars")
+patch("org/telegram/ui/Stars/StarsController.java", buy_gift_stars, "buyGift stars")
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
