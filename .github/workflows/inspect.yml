@@ -206,3 +206,20 @@ jobs:
           sed -n '/public class GiftsList/,/^    }/p' $J/org/telegram/ui/Stars/StarsController.java | head -90
           echo "=== SettingsActivity onClick 1..3 + fill head ==="
           sed -n '837,915p' $J/org/telegram/ui/SettingsActivity.java
+
+      - name: Round 9 giftslist settings onclick
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== GiftsList class ==="
+          sed -n '3473,3650p' $J/org/telegram/ui/Stars/StarsController.java
+          echo "=== Settings onClick signature/cases ==="
+          grep -n "void onClick\|case 1:\|case 2:\|case 3:\|case 10:" $J/org/telegram/ui/SettingsActivity.java | head
+          sed -n '/private void onClick/,/case 3:/p' $J/org/telegram/ui/SettingsActivity.java | head -50
+          echo "=== UniversalRecyclerView ctor ==="
+          grep -rn "public UniversalRecyclerView" $J/org/telegram/ui/Components/UniversalRecyclerView.java | head
+          grep -rn "class UItem\|public static.*Factory" $J/org/telegram/ui/Components/UItem.java 2>/dev/null | head
+          find $J -name "UItem.java" -o -name "UniversalAdapter.java" | head
+          echo "=== SendGiftSheet send ==="
+          grep -n "sendGift\|buyGift\|TL_payments_sendStarsForm\|invoice" $J/org/telegram/ui/Gifts/SendGiftSheet.java $J/org/telegram/ui/Stars/StarsController.java | head -40
