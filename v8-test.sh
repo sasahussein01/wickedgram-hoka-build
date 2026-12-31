@@ -232,6 +232,14 @@ sleep 5
 adb exec-out screencap -p > evidence/08-settings.png
 dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
+# Gifts & stars sheet (original GiftSheet, Hoka catalog)
+tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || true
+sleep 6
+adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
+dump_ui ui-08b-gifts.xml
+cat evidence/ui-08b-gifts-texts.txt || true
+adb shell input keyevent 4
+sleep 2
 adb shell input keyevent 4
 sleep 2
 
