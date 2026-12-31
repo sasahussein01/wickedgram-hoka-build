@@ -21,3 +21,24 @@ forced-update server.
    signing key (Actions secrets), publishes the release assets, and writes
    `updates/latest.json` last — that is the moment the forced dialog
    appears on John's phone at next open.
+
+## v8 (in progress, not published until verified)
+
+- Connection: Supabase session auto-refresh, reconnect on network return,
+  backoff polling, honest connection state in the original dialogs header.
+- Stickers: bundled Arabic pack in the original sticker panel.
+- Premium emoji: packs under `hoka-assets/emoji/<pack>/` (+ `packs.json`)
+  appear in the original premium-emoji tab; `.tgs/.webm/.webp` supported,
+  animated in panel and chat, send/receive via Hoka.
+- Settings sweep: MTProto-only rows hidden or honestly blocked; profile
+  edit saves to Supabase; logout clears the Hoka session; calls/search/
+  contacts-sync no longer spin forever.
+- Restyle: original Telegram Theme system, midnight-blue + electric cyan +
+  violet attheme assets (light + dark), no Sukoon, no new screens.
+- Stars/gifts/developer: run `supabase/hoka-v8-stars-gifts-admin.sql` once
+  in the Supabase SQL editor. Stars are a server ledger, gifts a server
+  catalog, the developer panel (Settings, Ava's account only) charges
+  stars, grants gifts, bans/unbans (RLS-enforced), broadcasts and sends
+  anonymous messages — all admin checks are server-side by `auth.uid()`.
+- Publish order: build -> emulator gate (screenshots) -> release +
+  manifest last, only when the workflow is run with `publish=true`.
