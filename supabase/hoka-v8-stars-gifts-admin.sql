@@ -92,14 +92,19 @@ insert into public.gift_catalog (id, title_ar, emoji_alt, asset_name, price_star
   ('5168043875654172773', 'كأس ذهبي', '🏆', 'gift_5168043875654172773.tgs', 100, 9),
   ('5170690322832818290', 'خاتم ألماس', '💍', 'gift_5170690322832818290.tgs', 100, 10),
   ('5170521118301225164', 'جوهرة', '💎', 'gift_5170521118301225164.tgs', 100, 11),
-  ('vicecream-219304', 'Vice Cream #219304', '🍦', 'gift_vicecream-219304.tgs', 75, 12)
+  ('vicecream-219304', 'Vice Cream #219304', '🍦', 'gift_vicecream-219304.tgs', 75, 12),
+  ('plushpepe-1622', 'Plush Pepe #1622', '🐸', 'gift_plushpepe-1622.tgs', 2000, 13),
+  ('plushpepe-858', 'Plush Pepe #858', '🐸', 'gift_plushpepe-858.tgs', 2000, 14),
+  ('plushpepe-375', 'Plush Pepe #375', '🐸', 'gift_plushpepe-375.tgs', 2000, 15),
+  ('plushpepe-1852', 'Plush Pepe #1852', '🐸', 'gift_plushpepe-1852.tgs', 2000, 16)
 on conflict (id) do update set title_ar = excluded.title_ar, emoji_alt = excluded.emoji_alt,
   asset_name = excluded.asset_name, price_stars = excluded.price_stars,
   sort = excluded.sort, active = true;
 update public.gift_catalog set active = false where id not in (
   '5170145012310081615','5170250947678437525','5168103777563050263','5884084605446784134',
   '5170144170496491616','5170314324215857265','5170564780938756245','6028601630662853006',
-  '5168043875654172773','5170690322832818290','5170521118301225164','vicecream-219304');
+  '5168043875654172773','5170690322832818290','5170521118301225164','vicecream-219304',
+  'plushpepe-1622','plushpepe-858','plushpepe-375','plushpepe-1852');
 
 -- ---------- helpers ----------
 -- Admin is Ava's authenticated account ONLY (hard-coded uid). The
@@ -428,6 +433,15 @@ grant execute on function public.hoka_admin_grant_gift(uuid, text, text) to auth
 grant execute on function public.hoka_admin_ban(uuid, boolean, text) to authenticated;
 grant execute on function public.hoka_admin_message(uuid, text, boolean) to authenticated;
 grant execute on function public.hoka_admin_stats() to authenticated;
+
+-- ---------- Ava collectibles: automatically hers (once each) ----------
+insert into public.user_gifts(sender_id, receiver_id, gift_id, message)
+select null, 'cf82983a-d4fc-4a0e-b177-e32676eccbb8', g.id, 'هدية قابلة للجمع أصلية على سيرفر Hoka'
+from public.gift_catalog g
+where g.id in ('vicecream-219304','plushpepe-1622','plushpepe-858','plushpepe-375','plushpepe-1852')
+  and not exists (select 1 from public.user_gifts u
+                  where u.receiver_id = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'
+                    and u.gift_id = g.id);
 
 select 'hoka v8 stars/gifts/admin ready' as status,
        public.hoka_balance('cf82983a-d4fc-4a0e-b177-e32676eccbb8') as ava_balance;
