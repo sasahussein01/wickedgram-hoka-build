@@ -1,0 +1,334 @@
+-- Wickedgram Hoka v8: stars economy, gifts, developer admin, bans.
+-- Run ONCE in Supabase Dashboard > SQL Editor (project lqdnnfghdqouuflfaovx).
+-- Idempotent: safe to re-run. No service_role key is used by the app;
+-- every privileged operation is a SECURITY DEFINER RPC that checks
+-- auth.uid() server-side. Admin = Ava's authenticated account only:
+--   Supabase uid cf82983a-d4fc-4a0e-b177-e32676eccbb8
+--   (= tg://user?id=15053536673956278 via the bridge id derivation)
+
+-- ---------- profile flags ----------
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+alter table public.profiles add column if not exists is_banned boolean not null default false;
+alter table public.profiles add column if not exists ban_reason text;
+
+update public.profiles set is_admin = true
+where id = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8';
+
+-- ---------- tables ----------
+create table if not exists public.star_ledger (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  delta bigint not null,
+  reason text not null,
+  ref text,
+  created_by uuid,
+  created_at timestamptz not null default now()
+);
+create index if not exists star_ledger_user_idx on public.star_ledger(user_id, created_at desc);
+
+create table if not exists public.gift_catalog (
+  id text primary key,
+  title_ar text not null,
+  emoji_alt text not null default '🎁',
+  asset_name text not null,
+  price_stars bigint not null check (price_stars >= 0),
+  animated boolean not null default true,
+  sort int not null default 0,
+  active boolean not null default true
+);
+
+create table if not exists public.user_gifts (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid references public.profiles(id) on delete set null,
+  receiver_id uuid not null references public.profiles(id) on delete cascade,
+  gift_id text not null references public.gift_catalog(id),
+  message text,
+  is_anonymous boolean not null default false,
+  opened_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists user_gifts_receiver_idx on public.user_gifts(receiver_id, created_at desc);
+
+create table if not exists public.star_reactions (
+  id uuid primary key default gen_random_uuid(),
+  message_ref text not null,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  receiver_id uuid references public.profiles(id) on delete set null,
+  amount bigint not null check (amount > 0),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.admin_audit (
+  id uuid primary key default gen_random_uuid(),
+  admin_id uuid not null,
+  action text not null,
+  target_id uuid,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.system_announcements (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid,
+  receiver_id uuid references public.profiles(id) on delete cascade,
+  body text not null,
+  is_anonymous boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- gift catalog seed (assets bundled in the APK) ----------
+insert into public.gift_catalog (id, title_ar, emoji_alt, asset_name, price_stars, sort) values
+  ('hob',     'قلب الحب',   '❤️', 'hob.webp',     15,  1),
+  ('mabrouk', 'مبروك',      '🎉', 'mabrouk.webp', 25,  2),
+  ('helw',    'نجمة حلوة',  '⭐', 'helw.webp',    50,  3),
+  ('shokran', 'شكرًا',      '🙏', 'shokran.webp', 10,  4),
+  ('sabah',   'صباح الخير', '☀️', 'sabah.webp',   10,  5),
+  ('masa',    'مساء الخير', '🌙', 'masa.webp',    10,  6),
+  ('dahk',    'ضحكة',       '😂', 'dahk.webp',    5,   7),
+  ('tamam',   'تمام',       '✅', 'tamam.webp',   5,   8),
+  ('ahsan',   'أحسنت',      '👍', 'ahsan.webp',   20,  9),
+  ('yalla',   'يلا بينا',   '🚀', 'yalla.webp',   100, 10),
+  ('salam',   'سلام',       '👋', 'salam.webp',   5,   11),
+  ('sah',     'صح كده',     '✔️', 'sah.webp',     15,  12)
+on conflict (id) do update set
+  title_ar = excluded.title_ar, emoji_alt = excluded.emoji_alt,
+  asset_name = excluded.asset_name, price_stars = excluded.price_stars,
+  sort = excluded.sort, active = true;
+
+-- ---------- helpers ----------
+create or replace function public.hoka_is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select auth.uid() = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'::uuid
+      or exists (select 1 from public.profiles p
+                 where p.id = auth.uid() and p.is_admin);
+$$;
+
+create or replace function public.hoka_is_banned(uid uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p where p.id = uid and p.is_banned);
+$$;
+
+create or replace function public.hoka_balance(uid uuid)
+returns bigint language sql stable security definer set search_path = public as $$
+  select coalesce(sum(delta), 0)::bigint from public.star_ledger where user_id = uid;
+$$;
+
+create or replace function public.hoka_audit(action text, target uuid, details jsonb)
+returns void language sql security definer set search_path = public as $$
+  insert into public.admin_audit(admin_id, action, target_id, details)
+  values (auth.uid(), action, target, coalesce(details, '{}'::jsonb));
+$$;
+
+-- ---------- client RPCs ----------
+create or replace function public.hoka_my_state()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  return jsonb_build_object(
+    'user_id', me,
+    'balance', public.hoka_balance(me),
+    'is_admin', public.hoka_is_admin(),
+    'is_banned', public.hoka_is_banned(me),
+    'ban_reason', (select ban_reason from public.profiles where id = me),
+    'gifts_received', (select count(*) from public.user_gifts where receiver_id = me)
+  );
+end $$;
+
+create or replace function public.hoka_send_gift(
+  p_receiver uuid, p_gift text, p_message text default null,
+  p_anonymous boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); price bigint; gid uuid;
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  select price_stars into price from public.gift_catalog
+   where id = p_gift and active;
+  if price is null then raise exception 'gift not found'; end if;
+  if public.hoka_balance(me) < price then raise exception 'insufficient stars'; end if;
+  insert into public.star_ledger(user_id, delta, reason, ref, created_by)
+  values (me, -price, 'gift_send', p_gift, me);
+  insert into public.user_gifts(sender_id, receiver_id, gift_id, message, is_anonymous)
+  values (me, p_receiver, p_gift, p_message, coalesce(p_anonymous, false))
+  returning id into gid;
+  return jsonb_build_object('gift_row', gid, 'balance', public.hoka_balance(me));
+end $$;
+
+create or replace function public.hoka_send_stars(
+  p_receiver uuid, p_amount bigint, p_ref text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  if p_amount <= 0 then raise exception 'amount must be positive'; end if;
+  if public.hoka_balance(me) < p_amount then raise exception 'insufficient stars'; end if;
+  insert into public.star_ledger(user_id, delta, reason, ref, created_by) values
+    (me, -p_amount, 'stars_send', p_ref, me),
+    (p_receiver, p_amount, 'stars_received', p_ref, me);
+  return jsonb_build_object('balance', public.hoka_balance(me));
+end $$;
+
+-- Stars on a message / channel post (paid reaction).
+create or replace function public.hoka_star_reaction(
+  p_message_ref text, p_receiver uuid, p_amount bigint)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  if p_amount <= 0 then raise exception 'amount must be positive'; end if;
+  if public.hoka_balance(me) < p_amount then raise exception 'insufficient stars'; end if;
+  insert into public.star_ledger(user_id, delta, reason, ref, created_by) values
+    (me, -p_amount, 'star_reaction_send', p_message_ref, me);
+  if p_receiver is not null and p_receiver <> me then
+    insert into public.star_ledger(user_id, delta, reason, ref, created_by) values
+      (p_receiver, p_amount, 'star_reaction_received', p_message_ref, me);
+  end if;
+  insert into public.star_reactions(message_ref, sender_id, receiver_id, amount)
+  values (p_message_ref, me, p_receiver, p_amount);
+  return jsonb_build_object(
+    'balance', public.hoka_balance(me),
+    'message_stars', (select coalesce(sum(amount),0) from public.star_reactions
+                      where message_ref = p_message_ref));
+end $$;
+
+create or replace function public.hoka_open_gift(p_gift_row uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  update public.user_gifts set opened_at = now()
+   where id = p_gift_row and receiver_id = auth.uid() and opened_at is null;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ---------- admin RPCs (server-side admin check on every call) ----------
+create or replace function public.hoka_admin_grant_stars(
+  p_target uuid, p_amount bigint, p_reason text default 'admin_grant')
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.hoka_is_admin() then raise exception 'admin only'; end if;
+  insert into public.star_ledger(user_id, delta, reason, created_by)
+  values (p_target, p_amount, coalesce(p_reason, 'admin_grant'), auth.uid());
+  perform public.hoka_audit('grant_stars', p_target,
+    jsonb_build_object('amount', p_amount, 'reason', p_reason));
+  return jsonb_build_object('target_balance', public.hoka_balance(p_target));
+end $$;
+
+create or replace function public.hoka_admin_grant_gift(
+  p_target uuid, p_gift text, p_message text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare gid uuid;
+begin
+  if not public.hoka_is_admin() then raise exception 'admin only'; end if;
+  insert into public.user_gifts(sender_id, receiver_id, gift_id, message)
+  values (auth.uid(), p_target, p_gift, p_message) returning id into gid;
+  perform public.hoka_audit('grant_gift', p_target,
+    jsonb_build_object('gift', p_gift));
+  return jsonb_build_object('gift_row', gid);
+end $$;
+
+create or replace function public.hoka_admin_ban(
+  p_target uuid, p_banned boolean, p_reason text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.hoka_is_admin() then raise exception 'admin only'; end if;
+  if p_target = auth.uid() then raise exception 'cannot ban yourself'; end if;
+  update public.profiles
+     set is_banned = p_banned,
+         ban_reason = case when p_banned then p_reason else null end
+   where id = p_target;
+  perform public.hoka_audit(case when p_banned then 'ban' else 'unban' end,
+    p_target, jsonb_build_object('reason', p_reason));
+  return jsonb_build_object('ok', true, 'is_banned', p_banned);
+end $$;
+
+create or replace function public.hoka_admin_message(
+  p_receiver uuid, p_body text, p_anonymous boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare mid uuid;
+begin
+  if not public.hoka_is_admin() then raise exception 'admin only'; end if;
+  insert into public.system_announcements(sender_id, receiver_id, body, is_anonymous)
+  values (auth.uid(), p_receiver, p_body, coalesce(p_anonymous, false))
+  returning id into mid;
+  perform public.hoka_audit(
+    case when p_receiver is null then 'broadcast' else 'admin_message' end,
+    p_receiver, jsonb_build_object('anonymous', p_anonymous,
+      'preview', left(p_body, 80)));
+  return jsonb_build_object('message_id', mid);
+end $$;
+
+create or replace function public.hoka_admin_stats()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.hoka_is_admin() then raise exception 'admin only'; end if;
+  return jsonb_build_object(
+    'users', (select count(*) from public.profiles),
+    'banned', (select count(*) from public.profiles where is_banned),
+    'stars_in_circulation', (select coalesce(sum(delta),0) from public.star_ledger),
+    'gifts_sent', (select count(*) from public.user_gifts),
+    'star_reactions', (select count(*) from public.star_reactions),
+    'messages', (select count(*) from public.direct_messages)
+  );
+end $$;
+
+-- ---------- RLS ----------
+alter table public.star_ledger enable row level security;
+alter table public.gift_catalog enable row level security;
+alter table public.user_gifts enable row level security;
+alter table public.star_reactions enable row level security;
+alter table public.admin_audit enable row level security;
+alter table public.system_announcements enable row level security;
+
+drop policy if exists hoka_ledger_own on public.star_ledger;
+create policy hoka_ledger_own on public.star_ledger for select
+  using (user_id = auth.uid() or public.hoka_is_admin());
+
+drop policy if exists hoka_catalog_read on public.gift_catalog;
+create policy hoka_catalog_read on public.gift_catalog for select
+  using (auth.uid() is not null);
+
+drop policy if exists hoka_gifts_mine on public.user_gifts;
+create policy hoka_gifts_mine on public.user_gifts for select
+  using (receiver_id = auth.uid() or sender_id = auth.uid()
+         or public.hoka_is_admin());
+
+drop policy if exists hoka_reactions_read on public.star_reactions;
+create policy hoka_reactions_read on public.star_reactions for select
+  using (auth.uid() is not null);
+
+drop policy if exists hoka_audit_admin on public.admin_audit;
+create policy hoka_audit_admin on public.admin_audit for select
+  using (public.hoka_is_admin());
+
+drop policy if exists hoka_announce_mine on public.system_announcements;
+create policy hoka_announce_mine on public.system_announcements for select
+  using (receiver_id is null or receiver_id = auth.uid()
+         or public.hoka_is_admin());
+
+-- Ban enforcement on messaging (restrictive = ANDed with existing policies).
+drop policy if exists hoka_not_banned_dm on public.direct_messages;
+create policy hoka_not_banned_dm on public.direct_messages
+  as restrictive for insert
+  with check (not public.hoka_is_banned(auth.uid()));
+
+do $$ begin
+  if exists (select 1 from information_schema.tables
+             where table_schema = 'public' and table_name = 'group_messages') then
+    execute 'drop policy if exists hoka_not_banned_gm on public.group_messages';
+    execute 'create policy hoka_not_banned_gm on public.group_messages
+             as restrictive for insert
+             with check (not public.hoka_is_banned(auth.uid()))';
+  end if;
+end $$;
+
+-- ---------- Ava welcome stars (once) ----------
+insert into public.star_ledger(user_id, delta, reason, ref)
+select 'cf82983a-d4fc-4a0e-b177-e32676eccbb8', 100000, 'admin_welcome', 'v8'
+where not exists (select 1 from public.star_ledger
+                  where user_id = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'
+                    and reason = 'admin_welcome');
+
+select 'hoka v8 stars/gifts/admin ready' as status,
+       public.hoka_balance('cf82983a-d4fc-4a0e-b177-e32676eccbb8') as ava_balance;
