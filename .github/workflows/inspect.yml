@@ -172,3 +172,22 @@ jobs:
           grep -rn "paid_message_stars\|sendPaidMessage\|TL_messages_sendPaidReaction\|paidReaction" $J/org/telegram/messenger/*.java $J/org/telegram/ui/ChatActivity.java 2>/dev/null | head -30
           echo "=== channels ==="
           grep -rn "isChannel\|CHANNEL" $J/org/telegram/messenger/ChatObject.java | head -10
+
+      - name: Round 7 gift sheet internals
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== TL_stars classes ==="
+          grep -n "public static class" $J/org/telegram/tgnet/tl/TL_stars.java | head -40
+          echo "=== StarGift fields ==="
+          sed -n '/class TL_starGift /,/^    }/p' $J/org/telegram/tgnet/tl/TL_stars.java | head -60
+          echo "=== GiftSheet load ==="
+          grep -n "load\|getStarGifts\|starGifts\|StarsController\|class GiftSheet\|public GiftSheet" $J/org/telegram/ui/Gifts/GiftSheet.java | head -50
+          echo "=== StarsController balance/load ==="
+          sed -n '170,330p' $J/org/telegram/ui/Stars/StarsController.java
+          echo "=== ProfileGiftsContainer ==="
+          grep -n "class ProfileGiftsContainer\|load\|setGifts\|SavedStarGift" $J/org/telegram/ui/Gifts/ProfileGiftsContainer.java | head -30
+          grep -rn "ProfileGiftsContainer" $J/org/telegram/ui/ProfileActivity.java $J/org/telegram/ui/ProfileActivity2.java 2>/dev/null | head
+          echo "=== SendGiftSheet ==="
+          grep -n "class SendGiftSheet\|sendGift\|StarsController" $J/org/telegram/ui/Gifts/SendGiftSheet.java | head -30
