@@ -103,7 +103,7 @@ def media(src):
         }
         stickersLoaded[type] = true;
         loadingStickers[type] = false;
-        loadDate[type] = System.currentTimeMillis() / 1000;
+        loadDate[type] = (int) (System.currentTimeMillis() / 1000);
         getNotificationCenter().postNotificationName(NotificationCenter.stickersDidLoad, type, true);
     }""", "checkStickers local packs")
     src = must_replace(src, """    public void checkFeaturedStickers() {""",
@@ -295,6 +295,80 @@ def base_fragment(src):
     }""", "fragment guard")
 patch("org/telegram/ui/ActionBar/BaseFragment.java", base_fragment, "fragment guard")
 
+
+
+
+# 12) Stars balance + gift catalog from Hoka server in ORIGINAL UI.
+def stars_controller(src):
+    src = must_replace(src,
+        "    public TL_stars.StarsAmount getBalance(boolean withMinus, Runnable loaded, boolean force) {",
+        """    public TL_stars.StarsAmount getBalance(boolean withMinus, Runnable loaded, boolean force) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: balance is the Supabase star ledger sum.
+            balance = TL_stars.StarsAmount.ofStars(
+                    org.telegram.messenger.hoka.HokaStars.balance());
+            balanceLoaded = org.telegram.messenger.hoka.HokaStars.balanceKnown();
+            org.telegram.messenger.hoka.HokaStars.refreshState(() -> {
+                balance = TL_stars.StarsAmount.ofStars(
+                        org.telegram.messenger.hoka.HokaStars.balance());
+                balanceLoaded = true;
+                lastBalanceLoaded = System.currentTimeMillis();
+                if (loaded != null) loaded.run();
+            });
+            return balance;
+        }""", "stars balance from Hoka")
+    src = must_replace(src,
+        "    public void loadStarGifts() {",
+        """    public void loadStarGifts() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: real gift catalog from her server/bundled assets,
+            // rendered by the original GiftSheet (no eternal loading).
+            gifts.clear();
+            gifts.addAll(org.telegram.messenger.hoka.HokaGiftCatalog.buildGifts());
+            birthdaySortedGifts.clear();
+            birthdaySortedGifts.addAll(gifts);
+            sortedGifts.clear();
+            sortedGifts.addAll(gifts);
+            giftsLoaded = true;
+            giftsLoading = false;
+            giftsRemoteTime = System.currentTimeMillis();
+            org.telegram.messenger.hoka.HokaStars.refreshState(null);
+            NotificationCenter.getInstance(currentAccount)
+                    .postNotificationName(NotificationCenter.starGiftsLoaded);
+            return;
+        }""", "gift catalog from Hoka")
+    return src
+patch("org/telegram/ui/Stars/StarsController.java", stars_controller, "stars/gifts")
+
+
+# 13) Settings: gifts/stars row for everyone, developer row ONLY for Ava.
+def settings_hoka_rows(src):
+    anchor = None
+    for line in src.split("\n"):
+        if "SettingCell.Factory.of(10," in line:
+            anchor = line
+            break
+    if anchor is None:
+        failures.append("settings hoka rows: language row anchor not found")
+        return src
+    rows = anchor + """
+        items.add(SettingCell.Factory.of(29, 0xFF6D28D9, 0xFF00A8CC, R.drawable.settings_gift, "الهدايا والنجوم ⭐", "رصيدك وهداياك على سيرفر Hoka"));
+        if (org.telegram.messenger.hoka.HokaStars.isAdminAccount(
+                org.telegram.messenger.ApplicationLoader.applicationContext)) {
+            items.add(SettingCell.Factory.of(28, 0xFF131A3A, 0xFF6D28D9, R.drawable.settings_premium, "المطور ⭐", "لوحة تحكم Hoka الخاصة بك"));
+        }"""
+    src = src.replace(anchor, rows, 1)
+    src = must_replace(src, "            case 1:",
+        """            case 28:
+                presentSettingFragment(new org.telegram.messenger.hoka.HokaDeveloperActivity());
+                break;
+            case 29:
+                new org.telegram.ui.Gifts.GiftSheet(getContext(), currentAccount,
+                        getUserConfig().getClientUserId(), null).show();
+                break;
+            case 1:""", "settings developer/gifts cases")
+    return src
+patch("org/telegram/ui/SettingsActivity.java", settings_hoka_rows, "settings hoka rows")
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
