@@ -354,7 +354,7 @@ def gift_buy_profile(src):
         if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
             // Hoka: deduct stars + record gift on her Supabase server.
             String receiver = org.telegram.messenger.hoka.HokaBridge.uuidForPeer(dialogId);
-            String slug = gift != null ? gift.slug : null;
+            String slug = gift != null ? org.telegram.messenger.hoka.HokaGiftCatalog.dbIdForSlug(gift.slug) : null;
             if (receiver == null || slug == null) {
                 if (whenDone != null) whenDone.run(false, "المستلم غير معروف على سيرفر Hoka");
                 return;
@@ -387,7 +387,7 @@ def gift_buy_profile(src):
                             String slug = row.optString("gift_id");
                             TL_stars.StarGift gift = null;
                             for (TL_stars.StarGift g : catalog) {
-                                if (slug.equals(g.slug)) gift = g;
+                                if (slug.equalsIgnoreCase(org.telegram.messenger.hoka.HokaGiftCatalog.dbIdForSlug(g.slug))) gift = g;
                             }
                             if (gift == null) continue;
                             TL_stars.TL_savedStarGift saved =
@@ -548,6 +548,145 @@ def buy_stars_options(src):
         }""", "buy stars Hoka topup")
     return src
 patch("org/telegram/ui/Stars/StarsController.java", buy_stars_options, "buy stars")
+
+
+# 18) Collectible detail page (ORIGINAL StarGiftSheet) on Hoka data:
+# buy button pays stars on her server, transfer moves the gift on her
+# server, t.me/nft slug links open from the local catalog. No MTProto,
+# no TON payment, no handmade page.
+def star_gift_sheet_hoka(src):
+    src = must_replace(src,
+        "    public void onBuyPressed() {",
+        """    public void onBuyPressed() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            final TL_stars.TL_starGiftUnique hokaGift = getUniqueGift();
+            if (hokaGift == null || button.isLoading()) return;
+            final long to = slugStarGift != null && resale && dialogId != 0
+                    ? dialogId
+                    : org.telegram.messenger.UserConfig.getInstance(currentAccount).getClientUserId();
+            String receiver = org.telegram.messenger.hoka.HokaBridge.uuidForPeer(to);
+            if (receiver == null && to == org.telegram.messenger.hoka.HokaStars.ADMIN_TELEGRAM_ID) {
+                receiver = org.telegram.messenger.hoka.HokaStars.ADMIN_SUPABASE_UID;
+            }
+            if (receiver == null) {
+                android.widget.Toast.makeText(getContext(),
+                        "المستلم غير معروف على سيرفر Hoka",
+                        android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            button.setLoading(true);
+            org.telegram.messenger.hoka.HokaStars.buyCollectible(
+                    hokaGift.slug, receiver, (ok, msg) -> {
+                        button.setLoading(false);
+                        android.widget.Toast.makeText(getContext(), msg,
+                                android.widget.Toast.LENGTH_LONG).show();
+                        if (ok) {
+                            if (boughtGift != null) {
+                                boughtGift.onBoughtGift(hokaGift, to, false);
+                            }
+                            dismiss();
+                        }
+                    });
+            return;
+        }""", "collectible buy on Hoka")
+    src = must_replace(src,
+        "    public void doTransfer(long dialogId, Utilities.Callback<TLRPC.TL_error> done) {",
+        """    public void doTransfer(long dialogId, Utilities.Callback<TLRPC.TL_error> done) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            final TL_stars.TL_starGiftUnique hokaGift = getUniqueGift();
+            String receiver = org.telegram.messenger.hoka.HokaBridge.uuidForPeer(dialogId);
+            if (hokaGift == null || receiver == null) {
+                if (done != null) {
+                    TLRPC.TL_error err = new TLRPC.TL_error();
+                    err.text = "HOKA_RECEIVER_UNKNOWN";
+                    done.run(err);
+                }
+                return;
+            }
+            org.telegram.messenger.hoka.HokaStars.transferGift(
+                    hokaGift.slug, receiver, (ok, msg) -> {
+                        android.widget.Toast.makeText(getContext(), msg,
+                                android.widget.Toast.LENGTH_LONG).show();
+                        if (done != null) {
+                            if (ok) {
+                                done.run(null);
+                            } else {
+                                TLRPC.TL_error err = new TLRPC.TL_error();
+                                err.text = msg;
+                                done.run(err);
+                            }
+                        }
+                    });
+            return;
+        }""", "collectible transfer on Hoka")
+    src = must_replace(src,
+        """        if (slug != null && slugStarGift == null) {
+            final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER);""",
+        """        if (org.telegram.messenger.hoka.HokaConfig.ENABLED
+                && slug != null && slugStarGift == null) {
+            TL_stars.TL_starGiftUnique hokaGift =
+                    org.telegram.messenger.hoka.HokaGiftCatalog.collectibleBySlug(slug);
+            if (hokaGift != null) {
+                slugStarGift = hokaGift;
+                set(hokaGift, false);
+                super.show();
+                return;
+            }
+        }
+        if (slug != null && slugStarGift == null) {
+            final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER);""",
+        "collectible slug link on Hoka")
+    return src
+patch("org/telegram/ui/Stars/StarGiftSheet.java", star_gift_sheet_hoka, "collectible detail")
+
+# 19) Resale/collectibles list (ORIGINAL ResaleGiftsFragment) fed by
+# the Hoka catalog instead of MTProto getResaleStarGifts.
+def resale_list_hoka(src):
+    return must_replace(src,
+        """        public void load(boolean force) {
+            if (loading || !force && endReached) return;""",
+        """        public void load(boolean force) {
+            if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+                if (loading || !force && endReached) return;
+                loading = true;
+                gifts.clear();
+                modelAttributes.clear();
+                backdropAttributes.clear();
+                patternAttributes.clear();
+                for (TL_stars.StarGift g :
+                        org.telegram.messenger.hoka.HokaGiftCatalog.buildGifts()) {
+                    if (g instanceof TL_stars.TL_starGiftUnique
+                            && (g.id == gift_id || g.gift_id == gift_id)) {
+                        TL_stars.TL_starGiftUnique unique =
+                                (TL_stars.TL_starGiftUnique) g;
+                        gifts.add(unique);
+                        for (TL_stars.StarGiftAttribute attr : unique.attributes) {
+                            if (attr instanceof TL_stars.starGiftAttributeModel) {
+                                modelAttributes.add((TL_stars.starGiftAttributeModel) attr);
+                                modelAttributesCounter.put(
+                                        ((TL_stars.starGiftAttributeModel) attr).document.id, 1);
+                            } else if (attr instanceof TL_stars.starGiftAttributeBackdrop) {
+                                backdropAttributes.add((TL_stars.starGiftAttributeBackdrop) attr);
+                                backdropAttributesCounter.put(
+                                        ((TL_stars.starGiftAttributeBackdrop) attr).backdrop_id, 1);
+                            } else if (attr instanceof TL_stars.starGiftAttributePattern) {
+                                patternAttributes.add((TL_stars.starGiftAttributePattern) attr);
+                                patternAttributesCounter.put(
+                                        ((TL_stars.starGiftAttributePattern) attr).document.id, 1);
+                            }
+                        }
+                    }
+                }
+                totalCount = gifts.size();
+                endReached = true;
+                loading = false;
+                if (onUpdate != null) onUpdate.run(true);
+                return;
+            }
+            if (loading || !force && endReached) return;""",
+        "resale list from Hoka")
+patch("org/telegram/ui/Gifts/ResaleGiftsFragment.java", resale_list_hoka, "resale list")
+
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
