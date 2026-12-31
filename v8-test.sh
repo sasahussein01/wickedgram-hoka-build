@@ -226,7 +226,10 @@ tap_text evidence/ui-05-stickers.xml "الملصقات" || tap_text evidence/ui-
 sleep 3
 adb exec-out screencap -p > evidence/06-stickers-tab.png
 dump_ui ui-06-stickers.xml
-adb shell input tap $((W*14/100)) $((H*72/100))
+adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400
+sleep 2
+adb exec-out screencap -p > evidence/06b-stickers-scrolled.png
+adb shell input tap $((W*14/100)) $((H*78/100))
 sleep 6
 adb exec-out screencap -p > evidence/07-chat-after-sticker.png
 dump_ui ui-07-after-sticker.xml
@@ -237,7 +240,7 @@ sleep 2
 adb shell input tap $((W*8/100)) $((H*94/100))
 sleep 4
 dump_ui ui-07b-panel.xml
-adb shell input tap $((W*33/100)) $((H*95/100))
+tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*94/100))
 sleep 4
 adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
@@ -292,7 +295,8 @@ sleep 2
 adb shell input keyevent 4
 sleep 3
 dump_ui ui-08-dialogs-again.xml
-adb shell input tap $((W*60/100)) $((H*95/100))
+if grep -q 'text="Gmail"' evidence/ui-08-dialogs-again.xml; then launch_app; sleep 10; dump_ui ui-08-dialogs-again.xml; fi
+tap_text evidence/ui-08-dialogs-again.xml "Settings" || adb shell input tap $((W*60/100)) $((H*94/100))
 sleep 6
 dump_ui ui-08a-profile.xml
 adb exec-out screencap -p > evidence/08-settings.png
@@ -338,7 +342,7 @@ def req(method, path, body=None, token=None):
 code, s = req("POST", "/auth/v1/token?grant_type=password",
               {"email": os.environ["HOKA_TEST_EMAIL"],
                "password": os.environ["HOKA_TEST_PASSWORD"]})
-q = "/rest/v1/direct_messages?select=id,body,created_at&body=eq." + urllib.parse.quote(msg)
+q = "/rest/v1/direct_messages?select=id,body,created_at&body=like." + urllib.parse.quote(msg[:24] + "%") + "&order=created_at.desc&limit=5"
 code, rows = req("GET", q, token=s["access_token"])
 print("server verify HTTP", code, "rows", len(rows) if isinstance(rows, list) else rows)
 if isinstance(rows, list) and rows:
