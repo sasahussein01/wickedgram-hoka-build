@@ -67,7 +67,8 @@ jobs:
           cp -r ../hoka-assets/gifts/. TMessagesProj/src/main/assets/hoka_gifts/
           cp ../hoka-assets/themes/hoka_light.attheme ../hoka-assets/themes/hoka_dark.attheme TMessagesProj/src/main/assets/
           mkdir -p TMessagesProj/src/main/assets/hoka_emoji
-          if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d TMessagesProj/src/main/assets/; fi
+          if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d /tmp/hoka-emoji-zip && cp -r /tmp/hoka-emoji-zip/emoji/. TMessagesProj/src/main/assets/hoka_emoji/; fi
+          ls TMessagesProj/src/main/assets/hoka_emoji/
           if [ -f ../hoka-assets/hoka-stickers-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-stickers-bundled.zip -d TMessagesProj/src/main/assets/hoka_stickers/; fi
           if [ -d ../hoka-assets/emoji ]; then cp -r ../hoka-assets/emoji/. TMessagesProj/src/main/assets/hoka_emoji/; fi
           ls TMessagesProj/src/main/assets/hoka_emoji/ | wc -l
