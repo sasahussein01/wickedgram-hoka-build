@@ -42,7 +42,7 @@ public class HokaStickers {
             {"sah.webp", "صح"},
     };
 
-    private static TLRPC.TL_messages_stickerSet cachedSet;
+    private static java.util.ArrayList<TLRPC.TL_messages_stickerSet> cachedSets;
     private static java.util.ArrayList<TLRPC.TL_messages_stickerSet> cachedEmojiSets;
     private static final java.util.Map<Long, TLRPC.Document> BY_ID =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -56,15 +56,15 @@ public class HokaStickers {
                 for (TLRPC.TL_messages_stickerSet set : cachedEmojiSets) {
                     controller.hokaInstallStickerSet(type, set);
                 }
-            } else if (type == MediaDataController.TYPE_IMAGE) {
-                if (cachedSet == null) cachedSet = buildSet();
-                if (cachedSet != null) controller.hokaInstallStickerSet(type, cachedSet);
-            } else {
-                // Other types (favorites/featured/animated): mark loaded with
-                // the bundled pack where sensible, never spin forever.
-                if (cachedSet == null) cachedSet = buildSet();
-                if (cachedSet != null && type == MediaDataController.TYPE_FAVE) {
-                    controller.hokaInstallStickerSet(type, cachedSet);
+                installRemotePacks(controller, type, true);
+            } else if (type == MediaDataController.TYPE_IMAGE
+                    || type == MediaDataController.TYPE_FAVE) {
+                if (cachedSets == null) cachedSets = buildSets();
+                for (TLRPC.TL_messages_stickerSet set : cachedSets) {
+                    controller.hokaInstallStickerSet(type, set);
+                }
+                if (type == MediaDataController.TYPE_IMAGE) {
+                    installRemotePacks(controller, type, false);
                 }
             }
         } catch (Exception e) {
@@ -238,6 +238,118 @@ public class HokaStickers {
         }
     }
 
+    /**
+     * Bundled sticker packs: the Hoka Arabic pack plus any packs under
+     * assets/hoka_stickers/<pack>/ listed in hoka_stickers/packs.json
+     * ([{"dir":"Tag_store_top_1","title":"...","short_name":"..."}]),
+     * e.g. Ava's sticker-pack zips. All appear in the ORIGINAL sticker tab.
+     */
+    private static java.util.ArrayList<TLRPC.TL_messages_stickerSet> buildSets()
+            throws Exception {
+        java.util.ArrayList<TLRPC.TL_messages_stickerSet> out = new java.util.ArrayList<>();
+        TLRPC.TL_messages_stickerSet main = buildSet();
+        if (main != null) out.add(main);
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return out;
+        try (InputStream in = ctx.getAssets().open("hoka_stickers/packs.json")) {
+            org.json.JSONArray packs = new org.json.JSONArray(
+                    new String(readAll(in), "UTF-8"));
+            for (int i = 0; i < packs.length(); i++) {
+                org.json.JSONObject pack = packs.getJSONObject(i);
+                String dir = pack.getString("dir");
+                TLRPC.TL_messages_stickerSet set = buildAssetPack(
+                        "hoka_stickers/" + dir,
+                        pack.optString("title", dir),
+                        pack.optString("short_name", dir),
+                        880100L + (i + 1) * 1000L, 883000L + i * 10000L, false);
+                if (set != null && !set.documents.isEmpty()) out.add(set);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** Generic asset pack (sticker or emoji) from a folder of media files. */
+    private static TLRPC.TL_messages_stickerSet buildAssetPack(
+            String assetDir, String title, String shortName,
+            long setId, long docIdBase, boolean emoji) throws Exception {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return null;
+        String[] listed = ctx.getAssets().list(assetDir);
+        if (listed == null || listed.length == 0) return null;
+        File dir = new File(ctx.getCacheDir(), assetDir.replace("/", "_"));
+        if (!dir.exists()) dir.mkdirs();
+        TLRPC.TL_messages_stickerSet set = new TLRPC.TL_messages_stickerSet();
+        TLRPC.TL_stickerSet info = new TLRPC.TL_stickerSet();
+        info.id = setId;
+        info.access_hash = setId;
+        info.title = title;
+        info.short_name = shortName;
+        info.hash = 8;
+        info.emojis = emoji;
+        set.set = info;
+        TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
+        pack.emoticon = "😀";
+        set.packs.add(pack);
+        int i = 0;
+        for (String asset : listed) {
+            String lower = asset.toLowerCase(java.util.Locale.US);
+            if (!(lower.endsWith(".webp") || lower.endsWith(".png")
+                    || lower.endsWith(".webm") || lower.endsWith(".tgs"))) continue;
+            File file = new File(dir, asset);
+            if (!file.exists() || file.length() == 0) {
+                try (InputStream in = ctx.getAssets().open(assetDir + "/" + asset);
+                     FileOutputStream out = new FileOutputStream(file)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            TLRPC.TL_document doc = new TLRPC.TL_document();
+            doc.id = docIdBase + i;
+            doc.access_hash = docIdBase + i;
+            doc.file_reference = new byte[0];
+            doc.date = (int) (System.currentTimeMillis() / 1000);
+            doc.mime_type = lower.endsWith(".webm") ? "video/webm"
+                    : lower.endsWith(".tgs") ? "application/x-tgsticker"
+                    : lower.endsWith(".png") ? "image/png" : "image/webp";
+            doc.size = file.length();
+            doc.dc_id = 0;
+            doc.localPath = file.getAbsolutePath();
+            if (emoji) {
+                TLRPC.TL_documentAttributeCustomEmoji attr =
+                        new TLRPC.TL_documentAttributeCustomEmoji();
+                attr.alt = "😀";
+                attr.free = true;
+                TLRPC.TL_inputStickerSetID sid = new TLRPC.TL_inputStickerSetID();
+                sid.id = setId;
+                sid.access_hash = setId;
+                attr.stickerset = sid;
+                doc.attributes.add(attr);
+            } else {
+                TLRPC.TL_documentAttributeSticker attr =
+                        new TLRPC.TL_documentAttributeSticker();
+                attr.alt = "😀";
+                doc.attributes.add(attr);
+            }
+            TLRPC.TL_documentAttributeImageSize img =
+                    new TLRPC.TL_documentAttributeImageSize();
+            img.w = 512; img.h = 512;
+            doc.attributes.add(img);
+            TLRPC.TL_documentAttributeFilename fn =
+                    new TLRPC.TL_documentAttributeFilename();
+            fn.file_name = asset;
+            doc.attributes.add(fn);
+            copyToAttach(doc, file);
+            set.documents.add(doc);
+            pack.documents.add(doc.id);
+            BY_ID.put(doc.id, doc);
+            i++;
+        }
+        info.count = set.documents.size();
+        Log.d(HokaApi.TAG, "Hoka asset pack " + title + ": " + info.count);
+        return set;
+    }
+
     private static TLRPC.TL_messages_stickerSet buildSet() throws Exception {
         Context ctx = ApplicationLoader.applicationContext;
         if (ctx == null) return null;
@@ -331,7 +443,202 @@ public class HokaStickers {
 
     public static ArrayList<TLRPC.Document> documents() {
         ArrayList<TLRPC.Document> out = new ArrayList<>();
-        if (cachedSet != null) out.addAll(cachedSet.documents);
+        if (cachedSets != null) {
+            for (TLRPC.TL_messages_stickerSet set : cachedSets) {
+                out.addAll(set.documents);
+            }
+        }
         return out;
+    }
+
+    private static volatile boolean remoteDownloading = false;
+
+    /**
+     * Large premium packs (107MB total) download on demand from Ava's repo
+     * release assets into the ORIGINAL emoji/sticker panel and cache on
+     * device; core packs are bundled in the APK. Manifest:
+     * assets/hoka_emoji/remote-packs.json.
+     */
+    private static void installRemotePacks(MediaDataController controller,
+                                           int type, boolean emoji) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        try {
+            org.json.JSONArray packs;
+            try (InputStream in = ctx.getAssets().open("hoka_emoji/remote-packs.json")) {
+                packs = new org.json.JSONArray(new String(readAll(in), "UTF-8"));
+            }
+            java.util.ArrayList<org.json.JSONObject> missing = new java.util.ArrayList<>();
+            for (int i = 0; i < packs.length(); i++) {
+                org.json.JSONObject pack = packs.getJSONObject(i);
+                boolean packEmoji = !"sticker".equals(pack.optString("kind", "emoji"));
+                if (packEmoji != emoji) continue;
+                String dir = pack.getString("dir");
+                File packDir = new File(ctx.getFilesDir(), "hoka_packs/" + dir);
+                if (packDir.isDirectory() && packDir.list() != null
+                        && packDir.list().length > 1) {
+                    TLRPC.TL_messages_stickerSet set = buildFilePack(packDir,
+                            pack.optString("title", dir),
+                            pack.optString("short_name", dir),
+                            884000L + i * 1000L, 885000L + i * 20000L, emoji);
+                    if (set != null && !set.documents.isEmpty()) {
+                        controller.hokaInstallStickerSet(type, set);
+                    }
+                } else {
+                    missing.add(pack);
+                }
+            }
+            if (!missing.isEmpty() && !remoteDownloading) {
+                remoteDownloading = true;
+                new Thread(() -> {
+                    for (org.json.JSONObject pack : missing) {
+                        try {
+                            downloadPack(ctx, pack);
+                            String dir = pack.getString("dir");
+                            File packDir = new File(ctx.getFilesDir(),
+                                    "hoka_packs/" + dir);
+                            TLRPC.TL_messages_stickerSet set = buildFilePack(packDir,
+                                    pack.optString("title", dir),
+                                    pack.optString("short_name", dir),
+                                    884000L + dir.hashCode() % 900,
+                                    885000L + Math.abs(dir.hashCode() % 900) * 20000L,
+                                    emoji);
+                            if (set != null && !set.documents.isEmpty()) {
+                                AndroidUtilitiesRun(() ->
+                                        controller.hokaInstallStickerSet(type, set));
+                            }
+                            Log.d(HokaApi.TAG, "Remote pack ready: " + dir);
+                        } catch (Exception e) {
+                            Log.w(HokaApi.TAG, "Remote pack download failed", e);
+                        }
+                    }
+                    remoteDownloading = false;
+                }).start();
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Remote packs install failed", e);
+        }
+    }
+
+    private static void AndroidUtilitiesRun(Runnable r) {
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(r);
+    }
+
+    private static void downloadPack(Context ctx, org.json.JSONObject pack)
+            throws Exception {
+        String dir = pack.getString("dir");
+        String url = pack.getString("url");
+        File packDir = new File(ctx.getFilesDir(), "hoka_packs/" + dir);
+        File tmpDir = new File(ctx.getFilesDir(), "hoka_packs/" + dir + ".tmp");
+        if (!tmpDir.exists()) tmpDir.mkdirs();
+        java.net.HttpURLConnection conn =
+                (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(120000);
+        conn.setInstanceFollowRedirects(true);
+        try (InputStream in = conn.getInputStream();
+             java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(in)) {
+            java.util.zip.ZipEntry entry;
+            byte[] buf = new byte[16384];
+            while ((entry = zip.getNextEntry()) != null) {
+                String name = new File(entry.getName()).getName();
+                if (name.isEmpty()) continue;
+                File out = new File(tmpDir, name);
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = zip.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+            }
+        }
+        if (packDir.exists()) {
+            File[] old = packDir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            packDir.delete();
+        }
+        if (!tmpDir.renameTo(packDir)) {
+            throw new Exception("pack rename failed " + dir);
+        }
+    }
+
+    /** Build a pack from downloaded files on disk (emoji.json alt mapping). */
+    private static TLRPC.TL_messages_stickerSet buildFilePack(
+            File packDir, String title, String shortName,
+            long setId, long docIdBase, boolean emoji) throws Exception {
+        File[] files = packDir.listFiles();
+        if (files == null || files.length == 0) return null;
+        java.util.Arrays.sort(files, java.util.Comparator.comparing(File::getName));
+        java.util.Map<String, String> alts = new java.util.HashMap<>();
+        File meta = new File(packDir, "emoji.json");
+        if (meta.exists()) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(new String(
+                        java.nio.file.Files.readAllBytes(meta.toPath()), "UTF-8"));
+                for (int i = 0; i < arr.length(); i++) {
+                    org.json.JSONObject o = arr.getJSONObject(i);
+                    alts.put(o.getString("file"), o.optString("alt", "😀"));
+                }
+            } catch (Exception ignored) {}
+        }
+        TLRPC.TL_messages_stickerSet set = new TLRPC.TL_messages_stickerSet();
+        TLRPC.TL_stickerSet info = new TLRPC.TL_stickerSet();
+        info.id = setId;
+        info.access_hash = setId;
+        info.title = title;
+        info.short_name = shortName;
+        info.hash = 8;
+        info.emojis = emoji;
+        set.set = info;
+        TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
+        pack.emoticon = "😀";
+        set.packs.add(pack);
+        int i = 0;
+        for (File file : files) {
+            String lower = file.getName().toLowerCase(java.util.Locale.US);
+            if (!(lower.endsWith(".webp") || lower.endsWith(".png")
+                    || lower.endsWith(".webm") || lower.endsWith(".tgs"))) continue;
+            TLRPC.TL_document doc = new TLRPC.TL_document();
+            doc.id = docIdBase + i;
+            doc.access_hash = docIdBase + i;
+            doc.file_reference = new byte[0];
+            doc.date = (int) (System.currentTimeMillis() / 1000);
+            doc.mime_type = lower.endsWith(".webm") ? "video/webm"
+                    : lower.endsWith(".tgs") ? "application/x-tgsticker"
+                    : lower.endsWith(".png") ? "image/png" : "image/webp";
+            doc.size = file.length();
+            doc.dc_id = 0;
+            doc.localPath = file.getAbsolutePath();
+            String alt = alts.getOrDefault(file.getName(), "😀");
+            if (emoji) {
+                TLRPC.TL_documentAttributeCustomEmoji attr =
+                        new TLRPC.TL_documentAttributeCustomEmoji();
+                attr.alt = alt;
+                attr.free = true;
+                TLRPC.TL_inputStickerSetID sid = new TLRPC.TL_inputStickerSetID();
+                sid.id = setId;
+                sid.access_hash = setId;
+                attr.stickerset = sid;
+                doc.attributes.add(attr);
+            } else {
+                TLRPC.TL_documentAttributeSticker attr =
+                        new TLRPC.TL_documentAttributeSticker();
+                attr.alt = alt;
+                doc.attributes.add(attr);
+            }
+            TLRPC.TL_documentAttributeImageSize img =
+                    new TLRPC.TL_documentAttributeImageSize();
+            img.w = 512; img.h = 512;
+            doc.attributes.add(img);
+            TLRPC.TL_documentAttributeFilename fn =
+                    new TLRPC.TL_documentAttributeFilename();
+            fn.file_name = file.getName();
+            doc.attributes.add(fn);
+            copyToAttach(doc, file);
+            set.documents.add(doc);
+            pack.documents.add(doc.id);
+            BY_ID.put(doc.id, doc);
+            i++;
+        }
+        info.count = set.documents.size();
+        return set;
     }
 }
