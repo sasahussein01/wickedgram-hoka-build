@@ -85,3 +85,36 @@ jobs:
           sed -n '728,800p' $J/org/telegram/ui/UserInfoActivity.java
           echo "=== ConnectionsManager getConnectionState ==="
           sed -n '745,775p' $J/org/telegram/tgnet/ConnectionsManager.java
+
+      - name: Round 3 snippets
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== Privacy updateRows ==="
+          grep -n "void updateRows" $J/org/telegram/ui/PrivacySettingsActivity.java
+          sed -n '/private void updateRows/,/^    private void /p' $J/org/telegram/ui/PrivacySettingsActivity.java | head -120
+          echo "=== MediaData getStickerSets/loadStickers/events ==="
+          grep -n "getStickerSets\|void loadStickers\|stickersDidLoad\|featuredStickersDidLoad" $J/org/telegram/messenger/MediaDataController.java $J/org/telegram/messenger/NotificationCenter.java | head -30
+          sed -n '/public ArrayList<TLRPC.TL_messages_stickerSet> getStickerSets/,/^    }/p' $J/org/telegram/messenger/MediaDataController.java | head -20
+          echo "=== Theme currentDayTheme ==="
+          grep -n "currentDayTheme\|currentNightTheme" $J/org/telegram/ui/ActionBar/Theme.java | head -20
+          sed -n '3985,4150p' $J/org/telegram/ui/ActionBar/Theme.java | grep -n "themeInfo\.\|themesDict.put\|current" | head -60
+          echo "=== ChatActivityEnterView sticker ==="
+          grep -rn "void onStickerSelected" $J/org/telegram/ui/Components/ChatActivityEnterView.java
+          sed -n '/public void onStickerSelected/,/^    }/p' $J/org/telegram/ui/Components/ChatActivityEnterView.java | head -60
+          echo "=== SendMessageParams fields ==="
+          sed -n '12491,12580p' $J/org/telegram/messenger/SendMessagesHelper.java
+          echo "=== StickersActivity load ==="
+          grep -n "checkStickers\|checkFeatured\|getStickerSets\|loading" $J/org/telegram/ui/StickersActivity.java | head -30
+          echo "=== VoIPHelper startCall heads ==="
+          sed -n '78,100p;154,175p' $J/org/telegram/ui/Components/voip/VoIPHelper.java
+          echo "=== SearchAdapterHelper query head ==="
+          sed -n '128,160p' $J/org/telegram/ui/Adapters/SearchAdapterHelper.java
+          echo "=== ContactsController import heads ==="
+          sed -n '470,500p' $J/org/telegram/messenger/ContactsController.java
+          echo "=== LanguageSelect remote ==="
+          grep -rn "loadRemoteLanguages" $J/org/telegram/messenger/LocaleController.java | head
+          echo "=== ThemeActivity sticker/wallpaper rows context ==="
+          sed -n '1615,1635p' $J/org/telegram/ui/ThemeActivity.java
+          sed -n '1240,1265p' $J/org/telegram/ui/ThemeActivity.java
