@@ -440,6 +440,35 @@ def gift_buy_profile(src):
     return src
 patch("org/telegram/ui/Stars/StarsController.java", gift_buy_profile, "gift buy/profile")
 
+
+
+# 15) Star reactions on messages/channel posts via Hoka ledger.
+def paid_reaction(src):
+    return must_replace(src,
+        "        currentPendingReactions.add(amount, (messageObject != null && !messageObject.doesPaidReactionExist()) || affect);",
+        """        currentPendingReactions.add(amount, (messageObject != null && !messageObject.doesPaidReactionExist()) || affect);
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && messageObject != null) {
+            // Hoka: stars move on her server ledger immediately.
+            long senderId = 0;
+            try {
+                if (messageObject.messageOwner != null
+                        && messageObject.messageOwner.from_id instanceof TLRPC.TL_peerUser) {
+                    senderId = ((TLRPC.TL_peerUser) messageObject.messageOwner.from_id).user_id;
+                }
+            } catch (Exception ignored) {}
+            String receiver = senderId != 0
+                    ? org.telegram.messenger.hoka.HokaBridge.uuidForPeer(senderId) : null;
+            org.telegram.messenger.hoka.HokaStars.starReaction(
+                    String.valueOf(messageObject.getDialogId()) + ":" + messageObject.getId(),
+                    receiver, amount, (ok, msg) -> {
+                        if (!ok && context != null) {
+                            android.widget.Toast.makeText(context, msg,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    });
+        }""", "star reaction on Hoka")
+patch("org/telegram/ui/Stars/StarsController.java", paid_reaction, "star reactions")
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
