@@ -326,10 +326,10 @@ def settings_hoka_rows(src):
         failures.append("settings hoka rows: language row anchor not found")
         return src
     rows = anchor + """
-        items.add(SettingCell.Factory.of(29, 0xFF6D28D9, 0xFF00A8CC, R.drawable.settings_gift, "الهدايا والنجوم ⭐", "رصيدك وهداياك على سيرفر Hoka"));
+        items.add(SettingCell.Factory.of(29, 0xFF8774E1, 0xFF6C5CE7, R.drawable.settings_gift, "الهدايا والنجوم ⭐", "رصيدك وهداياك على سيرفر Hoka"));
         if (org.telegram.messenger.hoka.HokaStars.isAdminAccount(
                 org.telegram.messenger.ApplicationLoader.applicationContext)) {
-            items.add(SettingCell.Factory.of(28, 0xFF131A3A, 0xFF6D28D9, R.drawable.settings_premium, "المطور ⭐", "لوحة تحكم Hoka الخاصة بك"));
+            items.add(SettingCell.Factory.of(28, 0xFF2AABEE, 0xFF229ED9, R.drawable.settings_premium, "المطور ⭐", "لوحة تحكم Hoka الخاصة بك"));
         }"""
     src = src.replace(anchor, rows, 1)
     src = must_replace(src, "            case 1:",
@@ -394,6 +394,19 @@ def gift_buy_profile(src):
                                     new TL_stars.TL_savedStarGift();
                             saved.gift = gift;
                             saved.date = (int) (System.currentTimeMillis() / 1000);
+                            try {
+                                String ca = row.optString("created_at", "");
+                                if (ca.length() >= 19) {
+                                    java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
+                                    fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                                    saved.date = (int) (fmt.parse(ca.substring(0, 19)).getTime() / 1000);
+                                }
+                            } catch (Exception ignored) {}
+                            String senderUuid = row.optString("sender_id", "");
+                            if (!senderUuid.isEmpty() && !"null".equals(senderUuid)) {
+                                saved.from_id = new TLRPC.TL_peerUser();
+                                saved.from_id.user_id = org.telegram.messenger.hoka.HokaBridge.userIdFor(senderUuid);
+                            }
                             saved.saved_id = i + 1;
                             saved.name_hidden = row.optBoolean("is_anonymous", false);
                             String message = row.optString("message", "");
