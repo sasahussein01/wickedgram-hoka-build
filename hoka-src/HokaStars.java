@@ -145,10 +145,37 @@ public class HokaStars {
     }
 
     public static void starReaction(String messageRef, String receiverUuid,
-                                    long amount, Done done) {
+                                    long amount, boolean showInTop, Done done) {
         rpcDone("hoka_star_reaction", args("p_message_ref", messageRef,
-                "p_receiver", receiverUuid, "p_amount", amount), done,
-                "تم إرسال نجمة على المنشور ⭐");
+                "p_receiver", receiverUuid, "p_amount", amount,
+                "p_show_top", showInTop), done,
+                "تم إرسال النجوم على المنشور ⭐");
+    }
+
+    /** Gold star badge total + top supporters for a post, from the server. */
+    public static void messageStars(String messageRef,
+                                    java.util.function.Consumer<JSONObject> done) {
+        withSession(null, session -> HokaApi.rpc(session, "hoka_message_stars",
+                args("p_message_ref", messageRef), (out, err) -> {
+                    if (done != null) {
+                        AndroidUtilities.runOnUIThread(() -> done.accept(out));
+                    }
+                }));
+    }
+
+    /**
+     * Honest top-up on her server (no real payment exists): the developer
+     * charges her own account for real via the admin RPC; everyone else
+     * sends a charge request that reaches the developer panel/inbox.
+     */
+    public static void topUp(long stars, Done done) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx != null && isAdminAccount(ctx)) {
+            adminGrantStars(ADMIN_SUPABASE_UID, stars, done);
+        } else {
+            rpcDone("hoka_request_stars", args("p_amount", stars), done,
+                    "تم إرسال طلب شحن النجوم للمطور ⭐");
+        }
     }
 
     public static void openGift(String giftRowId, Done done) {
