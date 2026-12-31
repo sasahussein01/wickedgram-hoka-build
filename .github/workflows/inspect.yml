@@ -134,3 +134,20 @@ jobs:
           find $J -name "Drawer*.java" | head
           echo "=== ProfileActivity rows ==="
           grep -n "updateRowsIds\|callRow\|videoCall\|blockRow\|sharedMedia" $J/org/telegram/ui/ProfileActivity.java | head -30
+
+      - name: Round 5 custom emoji
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== custom emoji TL ==="
+          grep -n "class TL_documentAttributeCustomEmoji" -A 25 $J/org/telegram/tgnet/TLRPC.java | head -40
+          grep -n "class TL_messageEntityCustomEmoji" -A 15 $J/org/telegram/tgnet/TLRPC.java | head -25
+          grep -n "TYPE_EMOJIPACKS\|TYPE_IMAGE =\|TYPE_FAVE" $J/org/telegram/messenger/MediaDataController.java | head
+          echo "=== emoji selected flow ==="
+          grep -rn "onCustomEmojiSelected\|customEmoji" $J/org/telegram/ui/Components/ChatActivityEnterView.java | head -30
+          grep -rn "getStickerSets(MediaDataController.TYPE_EMOJIPACKS)\|TYPE_EMOJIPACKS" $J/org/telegram/ui/Components/EmojiView.java | head -20
+          echo "=== updateInterfaces event ==="
+          grep -n "updateInterfaces =" $J/org/telegram/messenger/NotificationCenter.java
+          echo "=== drawer menu items ==="
+          grep -rn "CallLog\|R.string.Calls\|R.string.Contacts\|R.string.Settings" $J/com/exteragram/messenger/drawer/*.java $J/org/telegram/ui/DialogsActivity.java 2>/dev/null | head -30
