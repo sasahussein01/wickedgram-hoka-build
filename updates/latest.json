@@ -1,17 +1,17 @@
 {
-  "hokaVersion": 6,
-  "versionName": "6.0-hoka",
-  "notesAr": "قائمة المحادثات الأصلية ببيانات حقيقية، جهات اتصال وبحث وبدء محادثة، مجموعات حقيقية إنشاء وإرسال، رد وتعديل وحذف وعلامات قراءة وحضور وإشعارات، بنفس ستايل تيليجرام الأصلي وعلى خادم Hoka.",
+  "hokaVersion": 7,
+  "versionName": "7.0-hoka",
+  "notesAr": "وسائط من صفحة المحادثة الأصلية: صور مضغوطة ورسائل صوتية وملفات صغيرة وموقع، تصل عبر خادم Hoka وتظهر بنفس ستايل تيليجرام الأصلي، مع كل مميزات v6.",
   "apks": {
     "arm64-v8a": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v6/wickedgram-hoka-v6-arm64-v8a.apk",
-      "sha256": "6aabba6c61725a58c5111daa26e93fee72fbf7f06328ac72a285ef035d6e7b0c",
-      "size": 77805890
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v7/wickedgram-hoka-v7-arm64-v8a.apk",
+      "sha256": "d758eae722380ba029c97d74c22a1f6f9e96e5078de02a22f3401572aa932162",
+      "size": 77809418
     },
     "x86_64": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v6/wickedgram-hoka-v6-x86_64.apk",
-      "sha256": "6cb72b1f91ba632e8960cc55a6b7774bbc69e0565ef0f9fe300453543eacbbc3",
-      "size": 78383756
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v7/wickedgram-hoka-v7-x86_64.apk",
+      "sha256": "7ac51433a56b01380432788ec1264a0ca7a116f19c57d35e19e9ac06cdb560b6",
+      "size": 78387088
     }
   }
 }
