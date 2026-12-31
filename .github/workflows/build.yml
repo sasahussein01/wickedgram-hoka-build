@@ -61,10 +61,12 @@ jobs:
           mkdir -p TMessagesProj/src/main/java/org/telegram/messenger/hoka
           cp ../hoka-src/*.java TMessagesProj/src/main/java/org/telegram/messenger/hoka/
           mkdir -p TMessagesProj/src/main/assets/hoka_stickers
-          cp ../hoka-assets/stickers/*.webp TMessagesProj/src/main/assets/hoka_stickers/
+          cp -r ../hoka-assets/stickers/. TMessagesProj/src/main/assets/hoka_stickers/
           ls TMessagesProj/src/main/assets/hoka_stickers/ | wc -l
           cp ../hoka-assets/themes/hoka_light.attheme ../hoka-assets/themes/hoka_dark.attheme TMessagesProj/src/main/assets/
           mkdir -p TMessagesProj/src/main/assets/hoka_emoji
+          if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d TMessagesProj/src/main/assets/; fi
+          if [ -f ../hoka-assets/hoka-stickers-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-stickers-bundled.zip -d TMessagesProj/src/main/assets/hoka_stickers/; fi
           if [ -d ../hoka-assets/emoji ]; then cp -r ../hoka-assets/emoji/. TMessagesProj/src/main/assets/hoka_emoji/; fi
           ls TMessagesProj/src/main/assets/hoka_emoji/ | wc -l
           ls TMessagesProj/src/main/java/org/telegram/messenger/hoka/
