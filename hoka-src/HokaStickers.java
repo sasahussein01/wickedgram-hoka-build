@@ -43,7 +43,7 @@ public class HokaStickers {
     };
 
     private static TLRPC.TL_messages_stickerSet cachedSet;
-    private static TLRPC.TL_messages_stickerSet cachedEmojiSet;
+    private static java.util.ArrayList<TLRPC.TL_messages_stickerSet> cachedEmojiSets;
     private static final java.util.Map<Long, TLRPC.Document> BY_ID =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -52,9 +52,9 @@ public class HokaStickers {
     public static synchronized void install(MediaDataController controller, int type) {
         try {
             if (type == MediaDataController.TYPE_EMOJIPACKS) {
-                if (cachedEmojiSet == null) cachedEmojiSet = buildEmojiSet();
-                if (cachedEmojiSet != null) {
-                    controller.hokaInstallStickerSet(type, cachedEmojiSet);
+                if (cachedEmojiSets == null) cachedEmojiSets = buildEmojiSets();
+                for (TLRPC.TL_messages_stickerSet set : cachedEmojiSets) {
+                    controller.hokaInstallStickerSet(type, set);
                 }
             } else if (type == MediaDataController.TYPE_IMAGE) {
                 if (cachedSet == null) cachedSet = buildSet();
@@ -80,15 +80,51 @@ public class HokaStickers {
      * Until those files land, the bundled Hoka artwork fills the pack so the
      * panel is never empty.
      */
-    private static TLRPC.TL_messages_stickerSet buildEmojiSet() throws Exception {
+    /**
+     * All premium emoji packs. assets/hoka_emoji/packs.json:
+     * [{"dir":"Emoji_Fan","title":"@Emoji_Fan","short_name":"emoji_fan"}]
+     * each dir holds that pack's .tgs/.webm/.webp files (+ optional
+     * emoji.json alt mapping). Without packs.json, a flat hoka_emoji/
+     * folder is one pack; with no files at all, bundled Hoka art fills in.
+     * Packs appear in the ORIGINAL premium-emoji tab of EmojiView.
+     */
+    private static java.util.ArrayList<TLRPC.TL_messages_stickerSet> buildEmojiSets()
+            throws Exception {
+        java.util.ArrayList<TLRPC.TL_messages_stickerSet> out = new java.util.ArrayList<>();
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return out;
+        try (InputStream in = ctx.getAssets().open("hoka_emoji/packs.json")) {
+            org.json.JSONArray packs = new org.json.JSONArray(
+                    new String(readAll(in), "UTF-8"));
+            for (int i = 0; i < packs.length(); i++) {
+                org.json.JSONObject pack = packs.getJSONObject(i);
+                TLRPC.TL_messages_stickerSet set = buildEmojiSet(
+                        "hoka_emoji/" + pack.getString("dir"),
+                        pack.optString("title", pack.getString("dir")),
+                        pack.optString("short_name", pack.getString("dir")),
+                        880010L + i, 882000L + i * 10000L);
+                if (set != null && !set.documents.isEmpty()) out.add(set);
+            }
+        } catch (Exception ignored) {}
+        if (out.isEmpty()) {
+            TLRPC.TL_messages_stickerSet set = buildEmojiSet(
+                    "hoka_emoji", null, "hoka_premium_emoji", 880002L, 881100L);
+            if (set != null) out.add(set);
+        }
+        return out;
+    }
+
+    private static TLRPC.TL_messages_stickerSet buildEmojiSet(
+            String assetDir, String titleOverride, String shortName,
+            long setId, long docIdBase) throws Exception {
         Context ctx = ApplicationLoader.applicationContext;
         if (ctx == null) return null;
-        File dir = new File(ctx.getCacheDir(), "hoka_emoji");
+        File dir = new File(ctx.getCacheDir(), assetDir.replace("/", "_"));
         if (!dir.exists()) dir.mkdirs();
 
         java.util.LinkedHashMap<String, String> files = new java.util.LinkedHashMap<>();
         try {
-            String[] listed = ctx.getAssets().list("hoka_emoji");
+            String[] listed = ctx.getAssets().list(assetDir);
             if (listed != null) {
                 for (String name : listed) {
                     String lower = name.toLowerCase(java.util.Locale.US);
@@ -98,7 +134,7 @@ public class HokaStickers {
                     }
                 }
             }
-            try (InputStream in = ctx.getAssets().open("hoka_emoji/emoji.json")) {
+            try (InputStream in = ctx.getAssets().open(assetDir + "/emoji.json")) {
                 byte[] data = readAll(in);
                 org.json.JSONArray arr = new org.json.JSONArray(new String(data, "UTF-8"));
                 for (int i = 0; i < arr.length(); i++) {
@@ -114,10 +150,11 @@ public class HokaStickers {
 
         TLRPC.TL_messages_stickerSet set = new TLRPC.TL_messages_stickerSet();
         TLRPC.TL_stickerSet info = new TLRPC.TL_stickerSet();
-        info.id = 880002L;
-        info.access_hash = 880002L;
-        info.title = premium ? "إيموجي آفا البريميوم" : "إيموجي هوكا";
-        info.short_name = "hoka_premium_emoji";
+        info.id = setId;
+        info.access_hash = setId;
+        info.title = titleOverride != null ? titleOverride
+                    : premium ? "إيموجي آفا البريميوم" : "إيموجي هوكا";
+        info.short_name = shortName;
         info.count = files.size();
         info.hash = 8;
         info.emojis = true;
@@ -130,7 +167,7 @@ public class HokaStickers {
         for (java.util.Map.Entry<String, String> e : files.entrySet()) {
             String asset = e.getKey();
             String alt = e.getValue();
-            String assetPath = (premium ? "hoka_emoji/" : "hoka_stickers/") + asset;
+            String assetPath = (premium ? assetDir + "/" : "hoka_stickers/") + asset;
             File file = new File(dir, asset);
             if (!file.exists() || file.length() == 0) {
                 try (InputStream in = ctx.getAssets().open(assetPath);
@@ -141,8 +178,8 @@ public class HokaStickers {
                 }
             }
             TLRPC.TL_document doc = new TLRPC.TL_document();
-            doc.id = 881100L + i;
-            doc.access_hash = 881100L + i;
+            doc.id = docIdBase + i;
+            doc.access_hash = docIdBase + i;
             doc.file_reference = new byte[0];
             doc.date = (int) (System.currentTimeMillis() / 1000);
             String lower = asset.toLowerCase(java.util.Locale.US);
