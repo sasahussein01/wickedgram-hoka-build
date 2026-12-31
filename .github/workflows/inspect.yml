@@ -277,3 +277,14 @@ jobs:
           echo "=== new channel flow ==="
           grep -rn "createChannel\|NewChannel" $J/org/telegram/ui/GroupCreateActivity.java $J/org/telegram/messenger/MessagesController.java 2>/dev/null | head -20
           grep -n "broadcast" $J/org/telegram/tgnet/TLRPC.java | head -5
+
+      - name: Round 15 developer panel APIs
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          sed -n '35,110p' $J/org/telegram/ui/Components/UniversalRecyclerView.java
+          grep -n "adapter\|setSections" $J/org/telegram/ui/Components/UniversalRecyclerView.java | head -20
+          grep -n "class SettingCell" -A 40 $J/org/telegram/ui/SettingsActivity.java | head -60
+          grep -n "public Builder setItems\|public Builder setView\|public Builder setTitle" $J/org/telegram/ui/ActionBar/AlertDialog.java | head
+          grep -rn "settings_gift\|settings_stars\|settings_premium" $J/org/telegram/ui/SettingsActivity.java | head
