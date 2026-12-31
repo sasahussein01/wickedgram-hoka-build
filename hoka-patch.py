@@ -449,30 +449,48 @@ patch("org/telegram/ui/Stars/StarsController.java", gift_buy_profile, "gift buy/
 
 
 # 15) Star reactions on messages/channel posts via Hoka ledger.
+# Intercept PendingPaidReactions.commit(): the original sheet/slider/
+# top-supporters checkbox and gold badge stay, but stars move on her
+# Supabase ledger instead of MTProto. Undo/cancel never deducts.
 def paid_reaction(src):
     return must_replace(src,
-        "        currentPendingReactions.add(amount, (messageObject != null && !messageObject.doesPaidReactionExist()) || affect);",
-        """        currentPendingReactions.add(amount, (messageObject != null && !messageObject.doesPaidReactionExist()) || affect);
-        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && messageObject != null) {
-            // Hoka: stars move on her server ledger immediately.
-            long senderId = 0;
-            try {
-                if (messageObject.messageOwner != null
-                        && messageObject.messageOwner.from_id instanceof TLRPC.TL_peerUser) {
-                    senderId = ((TLRPC.TL_peerUser) messageObject.messageOwner.from_id).user_id;
-                }
-            } catch (Exception ignored) {}
-            String receiver = senderId != 0
-                    ? org.telegram.messenger.hoka.HokaBridge.uuidForPeer(senderId) : null;
-            org.telegram.messenger.hoka.HokaStars.starReaction(
-                    String.valueOf(messageObject.getDialogId()) + ":" + messageObject.getId(),
-                    receiver, amount, (ok, msg) -> {
-                        if (!ok && context != null) {
-                            android.widget.Toast.makeText(context, msg,
-                                    android.widget.Toast.LENGTH_LONG).show();
-                        }
-                    });
-        }""", "star reaction on Hoka")
+        "            committed = true;\n\n            final TLRPC.TL_messages_sendPaidReaction req = new TLRPC.TL_messages_sendPaidReaction();",
+        """            committed = true;
+            if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+                // Hoka: real send/receive on her server ledger.
+                long senderId = 0;
+                try {
+                    if (messageObject != null && messageObject.messageOwner != null
+                            && messageObject.messageOwner.from_id instanceof TLRPC.TL_peerUser) {
+                        senderId = ((TLRPC.TL_peerUser) messageObject.messageOwner.from_id).user_id;
+                    }
+                } catch (Exception ignored) {}
+                if (senderId == 0 && message.did > 0) senderId = message.did;
+                String receiver = senderId != 0
+                        ? org.telegram.messenger.hoka.HokaBridge.uuidForPeer(senderId) : null;
+                boolean showInTop = getPeerId() != UserObject.ANONYMOUS;
+                final long sentAmount = amount;
+                org.telegram.messenger.hoka.HokaStars.starReaction(
+                        String.valueOf(message.did) + ":" + message.mid,
+                        receiver, sentAmount, showInTop, (ok, msg) -> {
+                            if (!ok) {
+                                if (messageObject != null) {
+                                    messageObject.addPaidReactions((int) -sentAmount, wasChosen, getPeerId());
+                                    NotificationCenter.getInstance(currentAccount).postNotificationName(
+                                            NotificationCenter.didUpdateReactions, message.did, message.mid,
+                                            messageObject.messageOwner.reactions);
+                                }
+                                android.widget.Toast.makeText(
+                                        org.telegram.messenger.ApplicationLoader.applicationContext,
+                                        msg, android.widget.Toast.LENGTH_LONG).show();
+                            }
+                        });
+                invalidateBalance();
+                return;
+            }
+
+            final TLRPC.TL_messages_sendPaidReaction req = new TLRPC.TL_messages_sendPaidReaction();""",
+        "star reaction commit on Hoka")
 patch("org/telegram/ui/Stars/StarsController.java", paid_reaction, "star reactions")
 
 
@@ -495,6 +513,60 @@ def buy_gift_stars(src):
             return;
         }""", "buyGift sends Hoka stars")
 patch("org/telegram/ui/Stars/StarsController.java", buy_gift_stars, "buyGift stars")
+
+
+# 17) Buy-stars packages in the ORIGINAL sheet, honest Hoka top-up.
+def buy_stars_options(src):
+    src = must_replace(src,
+        "    public ArrayList<TL_stars.TL_starsTopupOption> getOptions() {",
+        """    public ArrayList<TL_stars.TL_starsTopupOption> getOptions() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: original packages; charging happens on her server
+            // (developer grant / charge request), never a fake payment.
+            if (options == null) {
+                options = new java.util.ArrayList<>();
+                long[] packs = {100, 250, 500, 1000, 2500, 10000, 50000};
+                for (int i = 0; i < packs.length; i++) {
+                    TL_stars.TL_starsTopupOption option = new TL_stars.TL_starsTopupOption();
+                    option.stars = packs[i];
+                    option.currency = "EGP";
+                    option.amount = 0;
+                    option.extended = i >= 3;
+                    options.add(option);
+                }
+                optionsLoaded = true;
+            }
+            return options;
+        }""", "topup options Hoka")
+    src = must_replace(src,
+        """    public void buy(
+        Activity activity,
+        TL_stars.TL_starsTopupOption option,
+        Utilities.Callback2<Boolean, String> whenDone,
+        TLRPC.InputPeer purposePeer
+    ) {""",
+        """    public void buy(
+        Activity activity,
+        TL_stars.TL_starsTopupOption option,
+        Utilities.Callback2<Boolean, String> whenDone,
+        TLRPC.InputPeer purposePeer
+    ) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            if (option == null) {
+                if (whenDone != null) whenDone.run(false, "اختر باقة نجوم");
+                return;
+            }
+            org.telegram.messenger.hoka.HokaStars.topUp(option.stars, (ok, msg) -> {
+                if (whenDone != null) whenDone.run(ok, ok ? null : msg);
+                if (ok) {
+                    NotificationCenter.getInstance(currentAccount)
+                            .postNotificationName(NotificationCenter.starBalanceUpdated);
+                }
+            });
+            return;
+        }""", "buy stars Hoka topup")
+    return src
+patch("org/telegram/ui/Stars/StarsController.java", buy_stars_options, "buy stars")
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
