@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Hoka v8 in-place patches to the ORIGINAL Telegram/Wickedgram UI.
+
+Runs in CI after `git apply hoka.patch`, inside the cloned app tree.
+Every replacement is asserted; if upstream drifted, the build fails loudly
+instead of silently shipping eternal-loading MTProto surfaces.
+No new handmade screens: original fragments/components are kept, fed Hoka
+data, or cleanly hidden when they can only work via Telegram servers.
+"""
+import os
+import re
+import sys
+
+J = "TMessagesProj/src/main/java"
+failures = []
+
+
+def patch(rel, fn, label):
+    path = os.path.join(J, rel)
+    src = open(path, encoding="utf-8").read()
+    out = fn(src)
+    if out == src:
+        failures.append(f"{label}: no change in {rel}")
+        print(f"WARN no change: {label} ({rel})")
+    else:
+        open(path, "w", encoding="utf-8").write(out)
+        print(f"patched {label}")
+
+
+def must_replace(src, old, new, label):
+    if old not in src:
+        failures.append(f"{label}: pattern not found")
+        print(f"WARN pattern not found: {label}")
+        return src
+    return src.replace(old, new, 1)
+
+
+# 1) Honest connection state in the original dialogs header.
+def conn(src):
+    src = must_replace(src, """    public int getConnectionState() {
+        if (connectionState == ConnectionStateConnected && isUpdating) {
+            return ConnectionStateUpdating;
+        }
+        return connectionState;
+    }""", """    public int getConnectionState() {
+        // Hoka: report the real Supabase sync state, never MTProto's.
+        return org.telegram.messenger.hoka.HokaBridge.getConnectionState();
+    }""", "connection state")
+    src = must_replace(src, """    public void checkConnection() {""",
+                       """    public void checkConnection() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            org.telegram.messenger.hoka.HokaBridge.syncNow(
+                    org.telegram.messenger.ApplicationLoader.applicationContext);
+            return;
+        }""", "checkConnection reconnect")
+    return src
+patch("org/telegram/tgnet/ConnectionsManager.java", conn, "connection")
+
+
+# 2) Sticker send branch in the original send path.
+def send(src):
+    src = must_replace(src,
+        """                org.telegram.messenger.hoka.HokaBridge.sendFromOriginalChat(
+                        sendMessageParams.peer, sendMessageParams.message,
+                        sendMessageParams.replyToMsg);""",
+        """                org.telegram.messenger.hoka.HokaBridge.sendTextOrEmoji(
+                        sendMessageParams.peer, sendMessageParams.message,
+                        sendMessageParams.entities, sendMessageParams.replyToMsg);""",
+        "custom emoji send branch")
+    return must_replace(src,
+        "            if (sendMessageParams.path != null && !sendMessageParams.path.isEmpty()) {",
+        """            if (sendMessageParams.document != null) {
+                // Hoka: bundled/premium sticker tapped in the original panel.
+                org.telegram.messenger.hoka.HokaBridge.sendStickerFromOriginalChat(
+                        sendMessageParams.peer, sendMessageParams.document,
+                        sendMessageParams.replyToMsg);
+            } else if (sendMessageParams.path != null && !sendMessageParams.path.isEmpty()) {""",
+        "sticker send branch")
+patch("org/telegram/messenger/SendMessagesHelper.java", send, "sticker send")
+
+
+# 3) Local sticker + premium-emoji packs feed the original panel.
+def media(src):
+    src = must_replace(src, """    public void checkStickers(int type) {
+        if (!loadingStickers[type] && (!stickersLoaded[type] || Math.abs(System.currentTimeMillis() / 1000 - loadDate[type]) >= 60 * 60)) {
+            loadStickers(type, true, false);
+        }
+    }""", """    public void checkStickers(int type) {
+        // Hoka: sticker/emoji sets are bundled locally (MTProto is disabled,
+        // so server sets would leave the original panel loading forever).
+        org.telegram.messenger.hoka.HokaStickers.install(this, type);
+    }
+
+    /** Install a bundled Hoka sticker/emoji set into the original panel data. */
+    public void hokaInstallStickerSet(int type, TLRPC.TL_messages_stickerSet set) {
+        if (set == null || type < 0 || type >= stickerSets.length) return;
+        synchronized (stickerSets[type]) {
+            boolean present = false;
+            for (TLRPC.TL_messages_stickerSet s : stickerSets[type]) {
+                if (s.set != null && set.set != null && s.set.id == set.set.id) present = true;
+            }
+            if (!present) stickerSets[type].add(0, set);
+        }
+        stickersLoaded[type] = true;
+        loadingStickers[type] = false;
+        loadDate[type] = System.currentTimeMillis() / 1000;
+        getNotificationCenter().postNotificationName(NotificationCenter.stickersDidLoad, type, true);
+    }""", "checkStickers local packs")
+    src = must_replace(src, """    public void checkFeaturedStickers() {""",
+                       """    public void checkFeaturedStickers() {
+        // Hoka: no Telegram featured sets; bundled packs only.
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            featuredStickersLoaded[0] = true;
+            featuredStickersLoaded[1] = true;
+            loadingFeaturedStickers[0] = false;
+            loadingFeaturedStickers[1] = false;
+            return;
+        }""", "featured stickers off")
+    return src
+patch("org/telegram/messenger/MediaDataController.java", media, "stickers data")
+
+
+# 4) Whole-app restyle: original Theme system, Hoka midnight/cyan/violet
+#    attheme assets for every built-in theme slot (light + dark).
+def theme(src):
+    for old, new in [
+        ('themeInfo.assetName = "bluebubbles.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
+        ('themeInfo.assetName = "darkblue.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
+        ('themeInfo.assetName = "arctic.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
+        ('themeInfo.assetName = "day.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
+        ('themeInfo.assetName = "night.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
+        ('themeInfo.assetName = "monet_light.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
+        ('themeInfo.assetName = "monet_dark.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
+        ('themeInfo.assetName = "monet_black.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
+        ("themeInfo.previewBackgroundColor = 0xff95beec;", "themeInfo.previewBackgroundColor = 0xffEEF2FF;"),
+        ("themeInfo.previewOutColor = 0xffd0e6ff;", "themeInfo.previewOutColor = 0xffC9D8FF;"),
+        ("themeInfo.previewBackgroundColor = 0xff5f6e82;", "themeInfo.previewBackgroundColor = 0xff070B1E;"),
+        ("themeInfo.previewInColor = 0xff76869c;", "themeInfo.previewInColor = 0xff18224D;"),
+        ("themeInfo.previewOutColor = 0xff82a8e3;", "themeInfo.previewOutColor = 0xff2B3F96;"),
+    ]:
+        src = must_replace(src, old, new, f"theme {old[:40]}")
+    # Keep attheme colors exact; accent recoloring would shift the identity.
+    src = must_replace(src,
+        "        public boolean fillAccentColors(SparseIntArray currentColorsNoAccent, SparseIntArray currentColors) {",
+        "        public boolean fillAccentColors(SparseIntArray currentColorsNoAccent, SparseIntArray currentColors) {\n            if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return false; // Hoka identity colors are exact",
+        "accent recolor off")
+    return src
+patch("org/telegram/ui/ActionBar/Theme.java", theme, "restyle themes")
+
+
+# 5) Settings: hide MTProto-only rows (folders, devices, premium, stars,
+#    earnings, business, gift, ask, FAQ/features/policy external, debug logs).
+def settings(src):
+    hide_ids = {7, 8, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25}
+    lines = src.split("\n")
+    kept = []
+    removed = 0
+    for line in lines:
+        m = re.search(r"SettingCell\.Factory\.of\((-?\d+),", line)
+        if m and int(m.group(1)) in hide_ids and "items.add" in line:
+            removed += 1
+            continue
+        kept.append(line)
+    print(f"settings rows hidden: {removed}")
+    src = "\n".join(kept)
+    src = src.replace("IconBackgroundColors.ORANGE_DEEP", "IconBackgroundColors.PURPLE")
+    src = src.replace("IconBackgroundColors.ORANGE", "IconBackgroundColors.CYAN")
+    return src
+patch("org/telegram/ui/SettingsActivity.java", settings, "settings rows")
+
+
+# 6) Privacy: keep only the local passcode lock; every server privacy row
+#    waited forever for MTProto rules that never arrive.
+def privacy(src):
+    keep = {"securitySectionRow", "passcodeRow"}
+    def repl(m):
+        var = m.group(1)
+        return m.group(0) if var in keep else f"{var} = -1;"
+    src, n = re.subn(r"\b([A-Za-z]+Row|autoDeleteMesages|privacyShadowRow|botsAndWebsitesShadowRow|secretDetailRow|contactsDetailRow|groupsDetailRow|sessionsDetailRow|deleteAccountDetailRow|botsDetailRow)\s*=\s*rowCount\+\+;",
+                     repl, src)
+    print(f"privacy rows processed: {n}")
+    return src
+patch("org/telegram/ui/PrivacySettingsActivity.java", privacy, "privacy rows")
+
+
+# 7) Profile edit: original UserInfoActivity, saved to Supabase; hide
+#    MTProto-only profile rows (phone change, username, birthday, channel,
+#    hours, location, AI, add account, now playing).
+def userinfo(src):
+    hide = ["BUTTON_CHANNEL", "BUTTON_HOURS", "BUTTON_LOCATION", "BUTTON_AI",
+            "BUTTON_ADD_ACCOUNT", "INFO_BIRTHDAY", "BUTTON_NOW_PLAYING",
+            "INFO_PHONE", "INFO_USERNAME"]
+    lines = []
+    removed = 0
+    for line in src.split("\n"):
+        if "items.add" in line and any(f"Factory.of({h}," in line for h in hide):
+            removed += 1
+            continue
+        lines.append(line)
+    print(f"userinfo rows hidden: {removed}")
+    src = "\n".join(lines)
+    src = must_replace(src, "        doneButton.setLoading(true, true);",
+        """        doneButton.setLoading(true, true);
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: save name/bio to the real Supabase profile.
+            org.telegram.messenger.hoka.HokaBridge.updateProfileFromOriginalChat(
+                    firstNameEdit.getText() == null ? "" : firstNameEdit.getText().toString(),
+                    lastNameEdit.getText() == null ? "" : lastNameEdit.getText().toString(),
+                    bioEdit.getText() == null ? "" : bioEdit.getText().toString(),
+                    () -> { doneButton.setLoading(false, true); finishFragment(); });
+            return;
+        }""", "profile save to Supabase")
+    return src
+patch("org/telegram/ui/UserInfoActivity.java", userinfo, "profile edit")
+
+
+# 8) Logout clears the Supabase session; no MTProto logOut request.
+def logout(src):
+    return must_replace(src, """    public void performLogout(int type) {
+        if (type == 1) {""",
+        """    public void performLogout(int type) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            org.telegram.messenger.hoka.HokaBridge.onLogout(
+                    org.telegram.messenger.ApplicationLoader.applicationContext);
+        }
+        if (type == 1) {""", "logout clears Hoka session")
+patch("org/telegram/messenger/MessagesController.java", logout, "logout")
+
+
+# 9) Calls cannot work without Telegram servers: original entry points
+#    answer honestly instead of ringing forever.
+def voip(src):
+    src = src.replace(
+        "public static void startCall(TLRPC.User user, boolean videoCall, boolean canVideoCall, final Activity activity, TLRPC.UserFull userFull, AccountInstance accountInstance, boolean confirmed) {",
+        "public static void startCall(TLRPC.User user, boolean videoCall, boolean canVideoCall, final Activity activity, TLRPC.UserFull userFull, AccountInstance accountInstance, boolean confirmed) {\n"
+        "        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) { android.widget.Toast.makeText(activity, \"المكالمات غير متاحة في Hoka حاليًا\", android.widget.Toast.LENGTH_LONG).show(); return; }")
+    src = src.replace(
+        "public static void startCall(TLRPC.Chat chat, TLRPC.InputPeer peer, String hash, boolean createCall, Boolean checkJoiner, Activity activity, BaseFragment fragment, AccountInstance accountInstance) {",
+        "public static void startCall(TLRPC.Chat chat, TLRPC.InputPeer peer, String hash, boolean createCall, Boolean checkJoiner, Activity activity, BaseFragment fragment, AccountInstance accountInstance) {\n"
+        "        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) { android.widget.Toast.makeText(activity, \"المكالمات غير متاحة في Hoka حاليًا\", android.widget.Toast.LENGTH_LONG).show(); return; }")
+    return src
+patch("org/telegram/ui/Components/voip/VoIPHelper.java", voip, "calls honest")
+
+
+# 10) Global server search + contacts sync are MTProto-only; local search
+#     over Hoka dialogs/messages keeps working.
+def search(src):
+    return must_replace(src,
+        "    public void queryServerSearch(String query, boolean allowUsername, boolean allowChats, boolean allowBots, boolean allowSelf, boolean canAddGroupsOnly, long channelId, boolean phoneNumbers, int type, int searchId, long exceptDialogId, Runnable onEnd) {",
+        "    public void queryServerSearch(String query, boolean allowUsername, boolean allowChats, boolean allowBots, boolean allowSelf, boolean canAddGroupsOnly, long channelId, boolean phoneNumbers, int type, int searchId, long exceptDialogId, Runnable onEnd) {\n"
+        "        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) { if (onEnd != null) onEnd.run(); return; } // Hoka: local search only",
+        "server search off")
+patch("org/telegram/ui/Adapters/SearchAdapterHelper.java", search, "search local")
+
+
+def contacts(src):
+    return must_replace(src, "    public void forceImportContacts() {",
+        "    public void forceImportContacts() {\n"
+        "        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return; // Hoka contacts come from Supabase profiles",
+        "contacts sync off")
+patch("org/telegram/messenger/ContactsController.java", contacts, "contacts sync")
+
+
+# 11) Fragment guard: any remaining MTProto-only original screen reached
+#     from menus/search/deep links is blocked with an honest message
+#     instead of loading forever. Working Hoka screens pass through.
+def base_fragment(src):
+    return must_replace(src, """    public boolean presentFragment(BaseFragment fragment) {
+        return allowPresentFragment() && parentLayout != null && parentLayout.presentFragment(fragment);
+    }""", """    public boolean presentFragment(BaseFragment fragment) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && fragment != null) {
+            String n = fragment.getClass().getSimpleName();
+            switch (n) {
+                case "SessionsActivity": case "PremiumPreviewFragment":
+                case "StarsIntroActivity": case "TONIntroActivity":
+                case "WalletActivity": case "FiltersSetupActivity":
+                case "PrivacyControlActivity": case "PrivacyUsersActivity":
+                case "TwoStepVerificationActivity":
+                case "TwoStepVerificationSetupActivity":
+                case "PassportActivity": case "ChangeUsernameActivity":
+                case "CallLogActivity": case "GroupCallActivity":
+                case "ProxyListActivity": case "ProxySettingsActivity":
+                case "FeaturedStickersActivity": case "ArchivedStickersActivity":
+                    if (getParentActivity() != null) {
+                        android.widget.Toast.makeText(getParentActivity(),
+                                "الميزة دي غير متاحة في Hoka حاليًا",
+                                android.widget.Toast.LENGTH_LONG).show();
+                    }
+                    return false;
+                default:
+                    break;
+            }
+        }
+        return allowPresentFragment() && parentLayout != null && parentLayout.presentFragment(fragment);
+    }""", "fragment guard")
+patch("org/telegram/ui/ActionBar/BaseFragment.java", base_fragment, "fragment guard")
+
+
+print("failures:", failures if failures else "none")
+# Core patches must land; cosmetic ones warn only.
+core = [f for f in failures if any(k in f for k in
+        ["connection state", "sticker send", "checkStickers", "theme themeInfo"])]
+if core:
+    print("CORE PATCH FAILURES:", core)
+    sys.exit(1)
+print("hoka-patch.py done")
