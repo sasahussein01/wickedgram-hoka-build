@@ -143,6 +143,7 @@ declare me uuid := auth.uid(); price bigint; gid uuid;
 begin
   if me is null then raise exception 'not authenticated'; end if;
   if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  perform pg_advisory_xact_lock(hashtext(me::text));
   select price_stars into price from public.gift_catalog
    where id = p_gift and active;
   if price is null then raise exception 'gift not found'; end if;
@@ -162,6 +163,7 @@ declare me uuid := auth.uid();
 begin
   if me is null then raise exception 'not authenticated'; end if;
   if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  perform pg_advisory_xact_lock(hashtext(me::text));
   if p_amount <= 0 then raise exception 'amount must be positive'; end if;
   if public.hoka_balance(me) < p_amount then raise exception 'insufficient stars'; end if;
   insert into public.star_ledger(user_id, delta, reason, ref, created_by) values
@@ -178,6 +180,7 @@ declare me uuid := auth.uid();
 begin
   if me is null then raise exception 'not authenticated'; end if;
   if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  perform pg_advisory_xact_lock(hashtext(me::text));
   if p_amount <= 0 then raise exception 'amount must be positive'; end if;
   if public.hoka_balance(me) < p_amount then raise exception 'insufficient stars'; end if;
   insert into public.star_ledger(user_id, delta, reason, ref, created_by) values
