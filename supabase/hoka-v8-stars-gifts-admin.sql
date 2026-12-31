@@ -98,12 +98,31 @@ update public.gift_catalog set active = false where id not in (
   '5168043875654172773','5170690322832818290','5170521118301225164');
 
 -- ---------- helpers ----------
+-- Admin is Ava's authenticated account ONLY (hard-coded uid). The
+-- profiles.is_admin flag is display-only and never grants admin, so a
+-- patched client editing its own profile row cannot become admin.
 create or replace function public.hoka_is_admin()
 returns boolean language sql stable security definer set search_path = public as $$
-  select auth.uid() = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'::uuid
-      or exists (select 1 from public.profiles p
-                 where p.id = auth.uid() and p.is_admin);
+  select auth.uid() = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'::uuid;
 $$;
+
+-- Protect admin/ban flags from direct profile edits by non-admins.
+create or replace function public.hoka_protect_profile_flags()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.hoka_is_admin() then
+    if new.is_admin is distinct from old.is_admin
+       or new.is_banned is distinct from old.is_banned
+       or new.ban_reason is distinct from old.ban_reason then
+      raise exception 'protected profile flags';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists hoka_protect_profile_flags on public.profiles;
+create trigger hoka_protect_profile_flags
+  before update on public.profiles
+  for each row execute function public.hoka_protect_profile_flags();
 
 create or replace function public.hoka_is_banned(uid uuid)
 returns boolean language sql stable security definer set search_path = public as $$
@@ -334,6 +353,21 @@ select 'cf82983a-d4fc-4a0e-b177-e32676eccbb8', 100000, 'admin_welcome', 'v8'
 where not exists (select 1 from public.star_ledger
                   where user_id = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'
                     and reason = 'admin_welcome');
+
+-- Helper functions are internal: not callable directly via PostgREST RPC.
+revoke execute on function public.hoka_audit(text, uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.hoka_balance(uuid) from public, anon, authenticated;
+revoke execute on function public.hoka_protect_profile_flags() from public, anon, authenticated;
+grant execute on function public.hoka_my_state() to authenticated;
+grant execute on function public.hoka_send_gift(uuid, text, text, boolean) to authenticated;
+grant execute on function public.hoka_send_stars(uuid, bigint, text) to authenticated;
+grant execute on function public.hoka_star_reaction(text, uuid, bigint) to authenticated;
+grant execute on function public.hoka_open_gift(uuid) to authenticated;
+grant execute on function public.hoka_admin_grant_stars(uuid, bigint, text) to authenticated;
+grant execute on function public.hoka_admin_grant_gift(uuid, text, text) to authenticated;
+grant execute on function public.hoka_admin_ban(uuid, boolean, text) to authenticated;
+grant execute on function public.hoka_admin_message(uuid, text, boolean) to authenticated;
+grant execute on function public.hoka_admin_stats() to authenticated;
 
 select 'hoka v8 stars/gifts/admin ready' as status,
        public.hoka_balance('cf82983a-d4fc-4a0e-b177-e32676eccbb8') as ava_balance;
