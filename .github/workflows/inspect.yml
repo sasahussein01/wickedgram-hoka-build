@@ -118,3 +118,19 @@ jobs:
           echo "=== ThemeActivity sticker/wallpaper rows context ==="
           sed -n '1615,1635p' $J/org/telegram/ui/ThemeActivity.java
           sed -n '1240,1265p' $J/org/telegram/ui/ThemeActivity.java
+
+      - name: Round 4 theme keys full
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== ALL THEME KEYS ==="
+          grep -oE "key_[A-Za-z0-9_]+" $J/org/telegram/ui/ActionBar/Theme.java | sort -u
+          echo "=== END KEYS ==="
+          grep -n "DEFALT_THEME_ACCENT_ID\|fillAccentColors" $J/org/telegram/ui/ActionBar/Theme.java | head
+          echo "=== day attheme key count ==="; wc -l TMessagesProj/src/main/assets/day.attheme TMessagesProj/src/main/assets/night.attheme TMessagesProj/src/main/assets/darkblue.attheme
+          echo "=== drawer items ==="
+          grep -rn "CallLogActivity\|ContactsActivity\|SettingsActivity\|SavedMessages" $J/org/telegram/ui/Components/DrawerLayoutAdapter.java 2>/dev/null | head -20
+          find $J -name "Drawer*.java" | head
+          echo "=== ProfileActivity rows ==="
+          grep -n "updateRowsIds\|callRow\|videoCall\|blockRow\|sharedMedia" $J/org/telegram/ui/ProfileActivity.java | head -30
