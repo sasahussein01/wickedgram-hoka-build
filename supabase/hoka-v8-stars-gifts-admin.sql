@@ -91,14 +91,15 @@ insert into public.gift_catalog (id, title_ar, emoji_alt, asset_name, price_star
   ('6028601630662853006', 'زجاجة شمبين', '🍾', 'gift_6028601630662853006.tgs', 50, 8),
   ('5168043875654172773', 'كأس ذهبي', '🏆', 'gift_5168043875654172773.tgs', 100, 9),
   ('5170690322832818290', 'خاتم ألماس', '💍', 'gift_5170690322832818290.tgs', 100, 10),
-  ('5170521118301225164', 'جوهرة', '💎', 'gift_5170521118301225164.tgs', 100, 11)
+  ('5170521118301225164', 'جوهرة', '💎', 'gift_5170521118301225164.tgs', 100, 11),
+  ('vicecream-219304', 'Vice Cream #219304', '🍦', 'gift_vicecream-219304.tgs', 75, 12)
 on conflict (id) do update set title_ar = excluded.title_ar, emoji_alt = excluded.emoji_alt,
   asset_name = excluded.asset_name, price_stars = excluded.price_stars,
   sort = excluded.sort, active = true;
 update public.gift_catalog set active = false where id not in (
   '5170145012310081615','5170250947678437525','5168103777563050263','5884084605446784134',
   '5170144170496491616','5170314324215857265','5170564780938756245','6028601630662853006',
-  '5168043875654172773','5170690322832818290','5170521118301225164');
+  '5168043875654172773','5170690322832818290','5170521118301225164','vicecream-219304');
 
 -- ---------- helpers ----------
 -- Admin is Ava's authenticated account ONLY (hard-coded uid). The
