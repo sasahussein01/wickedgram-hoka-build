@@ -83,21 +83,21 @@ public class HokaDeveloperActivity extends BaseFragment {
 
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(SettingsActivity.SettingCell.Factory.of(1,
-                0xFF6D28D9, 0xFF0077B6, R.drawable.settings_premium,
+                0xFF8774E1, 0xFF6C5CE7, R.drawable.settings_premium,
                 "رصيد نجومي", HokaStars.balanceKnown()
                         ? HokaStars.balance() + " ⭐" : "جارٍ التحميل من سيرفر Hoka…"));
         items.add(SettingsActivity.SettingCell.Factory.of(2,
-                0xFF00A8CC, 0xFF6D28D9, R.drawable.settings_stars,
+                0xFFF6B73C, 0xFFF39C12, R.drawable.settings_stars,
                 "شحن نجوم لحسابي", "أضيفي أي عدد نجوم فورًا"));
         items.add(SettingsActivity.SettingCell.Factory.of(3,
-                0xFF6D28D9, 0xFF00A8CC, R.drawable.settings_gift,
+                0xFF8774E1, 0xFF6C5CE7, R.drawable.settings_gift,
                 "هدية لنفسي", "امنحي نفسك هدية من الكتالوج"));
         items.add(UItem.asShadow(null));
         items.add(SettingsActivity.SettingCell.Factory.of(4,
-                0xFF0077B6, 0xFF6D28D9, R.drawable.settings_account,
+                0xFF2AABEE, 0xFF229ED9, R.drawable.settings_account,
                 "إعلان لكل المستخدمين", "رسالة احترافية من الإدارة"));
         items.add(SettingsActivity.SettingCell.Factory.of(5,
-                0xFF3A2A6B, 0xFF131A3A, R.drawable.msg_leave,
+                0xFF708499, 0xFF5B6B7C, R.drawable.msg_leave,
                 "إعلان مجهول", "رسالة بدون اسم المرسل"));
         items.add(UItem.asShadow(stats == null ? "إحصائيات السيرفر: جارٍ التحميل…"
                 : "المستخدمون: " + stats.optInt("users")
@@ -113,8 +113,8 @@ public class HokaDeveloperActivity extends BaseFragment {
                     + (u.optBoolean("is_admin") ? " • مطور" : "")
                     + (u.optBoolean("is_banned") ? " • محظور 🚫" : "");
             UItem item = SettingsActivity.SettingCell.Factory.of(1000 + i,
-                    u.optBoolean("is_banned") ? 0xFFD92D20 : 0xFF0077B6,
-                    0xFF6D28D9, R.drawable.settings_account, name, sub);
+                    u.optBoolean("is_banned") ? 0xFFD92D20 : 0xFF2AABEE,
+                    0xFF229ED9, R.drawable.settings_account, name, sub);
             item.object = u;
             items.add(item);
         }
