@@ -688,6 +688,35 @@ def resale_list_hoka(src):
 patch("org/telegram/ui/Gifts/ResaleGiftsFragment.java", resale_list_hoka, "resale list")
 
 
+
+# 20) Dialogs + chat history load from local storage only in Hoka mode:
+# MTProto getDialogs/getHistory are blocked, which left a skeleton row in
+# dialogs, a spinner in chat, and hundreds of blocked requests.
+def dialogs_history_hoka(src):
+    src = must_replace(src,
+        """    public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
+        if (loadingDialogs.get(folderId) || resetingDialogs) {""",
+        """    public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            dialogsEndReached.put(folderId, true);
+            serverDialogsEndReached.put(folderId, true);
+            dialogsLoaded = true;
+            fromCache = true;
+        }
+        if (loadingDialogs.get(folderId) || resetingDialogs) {""",
+        "dialogs from cache Hoka")
+    src = must_replace(src,
+        """    private void loadMessagesInternal(long dialogId, long mergeDialogId, boolean loadInfo, int count, int max_id, int offset_date, boolean fromCache, int minDate, int classGuid, int load_type, int last_message_id, int mode, long threadMessageId, int loadIndex, int first_unread, int unread_count, int last_date, boolean queryFromServer, int mentionsCount, boolean loadDialog, boolean processMessages, boolean isTopic, Timer loaderLogger, long hash) {""",
+        """    private void loadMessagesInternal(long dialogId, long mergeDialogId, boolean loadInfo, int count, int max_id, int offset_date, boolean fromCache, int minDate, int classGuid, int load_type, int last_message_id, int mode, long threadMessageId, int loadIndex, int first_unread, int unread_count, int last_date, boolean queryFromServer, int mentionsCount, boolean loadDialog, boolean processMessages, boolean isTopic, Timer loaderLogger, long hash) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            fromCache = true;
+            queryFromServer = false;
+        }""",
+        "history from cache Hoka")
+    return src
+patch("org/telegram/messenger/MessagesController.java", dialogs_history_hoka, "dialogs/history cache")
+
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
