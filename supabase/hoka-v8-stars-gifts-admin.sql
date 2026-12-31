@@ -421,6 +421,10 @@ revoke execute on function public.hoka_admin_grant_gift(uuid, text, text) from p
 revoke execute on function public.hoka_admin_ban(uuid, boolean, text) from public, anon;
 revoke execute on function public.hoka_admin_message(uuid, text, boolean) from public, anon;
 revoke execute on function public.hoka_admin_stats() from public, anon;
+grant select on public.gift_catalog, public.user_gifts, public.star_ledger,
+  public.star_reactions, public.system_announcements to authenticated;
+grant execute on function public.hoka_is_admin() to authenticated;
+grant execute on function public.hoka_is_banned(uuid) to authenticated;
 grant execute on function public.hoka_my_state() to authenticated;
 grant execute on function public.hoka_send_gift(uuid, text, text, boolean) to authenticated;
 grant execute on function public.hoka_send_stars(uuid, bigint, text) to authenticated;
