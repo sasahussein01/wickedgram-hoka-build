@@ -139,6 +139,12 @@ def theme(src):
         ("themeInfo.previewOutColor = 0xff82a8e3;", "themeInfo.previewOutColor = 0xff2B3F96;"),
     ]:
         src = must_replace(src, old, new, f"theme {old[:40]}")
+    # Default-accent short-circuit would ignore the attheme and use stock
+    # defaultColors; turn it off so Hoka colors actually apply.
+    src = must_replace(src, "themeInfo.firstAccentIsDefault = true;",
+                       "themeInfo.firstAccentIsDefault = false;", "theme default accent off")
+    src = must_replace(src, "themeInfo.currentAccentId = DEFALT_THEME_ACCENT_ID;",
+                       "themeInfo.currentAccentId = 0;", "theme accent id 0")
     # Keep attheme colors exact; accent recoloring would shift the identity.
     src = must_replace(src,
         "        public boolean fillAccentColors(SparseIntArray currentColorsNoAccent, SparseIntArray currentColors) {",
