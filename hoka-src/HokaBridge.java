@@ -64,6 +64,12 @@ public final class HokaBridge {
     private static volatile long lastSyncOkMs = 0;
     private static boolean networkCallbackRegistered = false;
 
+    /** Supabase uuid for a Telegram peer id (users), or null. */
+    public static String uuidForPeer(long peer) {
+        Context ctx = ApplicationLoader.applicationContext;
+        return ctx == null ? null : peerUuid(ctx, peer);
+    }
+
     public static int getConnectionState() { return connectionState; }
 
     private static void setConnectionState(int state) {
@@ -271,6 +277,8 @@ public final class HokaBridge {
                                 syncFailures = 0;
                                 lastSyncOkMs = System.currentTimeMillis();
                                 setConnectionState(3);
+                                HokaStars.refreshState(null);
+                                showNewAnnouncements(ctx);
                                 AndroidUtilities.runOnUIThread(() -> {
                                     applySync(ctx, session, profiles, messages);
                                     applyGroupSync(ctx, session, profiles,
@@ -784,6 +792,34 @@ public final class HokaBridge {
     private static final String MEDIA_PREFIX = "HOKA1:";
     private static final int MEDIA_MAX_RAW = 700 * 1024;
 
+    private static TLRPC.TL_document emojiDocument(long id, int date, String mime,
+                                                   java.io.File file, String alt) {
+        TLRPC.TL_document doc = new TLRPC.TL_document();
+        doc.id = id;
+        doc.access_hash = id;
+        doc.file_reference = new byte[0];
+        doc.date = date;
+        doc.mime_type = mime;
+        doc.size = file.length();
+        doc.localPath = file.getAbsolutePath();
+        TLRPC.TL_documentAttributeCustomEmoji emoji =
+                new TLRPC.TL_documentAttributeCustomEmoji();
+        emoji.alt = alt;
+        emoji.free = true;
+        emoji.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+        doc.attributes.add(emoji);
+        try {
+            java.io.File attach = org.telegram.messenger.FileLoader.getInstance(0)
+                    .getPathToAttach(doc);
+            if (attach != null && !attach.exists()) {
+                java.io.File parent = attach.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                java.nio.file.Files.copy(file.toPath(), attach.toPath());
+            }
+        } catch (Exception ignored) {}
+        return doc;
+    }
+
     private static void decodeMedia(Context ctx, TLRPC.TL_message msg) {
         try {
             String body = msg.message;
@@ -821,6 +857,41 @@ public final class HokaBridge {
             }
             msg.message = caption;
             msg.attachPath = file.getAbsolutePath();
+            if ("emojis".equals(kind)) {
+                // Text with premium/custom emoji: caption is the full text,
+                // payload is a JSON array of {alt,mime,name,b64,offset}.
+                msg.message = caption;
+                JSONArray arr = new JSONArray(new String(
+                        Base64.decode(payload, Base64.DEFAULT), "UTF-8"));
+                if (msg.entities == null) msg.entities = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    String alt = o.optString("alt", "😀");
+                    String ename = o.optString("name", "emoji.webp");
+                    String eext = ename.contains(".")
+                            ? ename.substring(ename.lastIndexOf('.')) : ".webp";
+                    java.io.File efile = new java.io.File(dir,
+                            "hoka_" + msg.id + "_" + i + eext);
+                    if (!efile.exists() || efile.length() == 0) {
+                        try (java.io.FileOutputStream fos =
+                                     new java.io.FileOutputStream(efile)) {
+                            fos.write(Base64.decode(o.getString("b64"), Base64.DEFAULT));
+                        }
+                    }
+                    TLRPC.TL_document doc = emojiDocument(
+                            msg.id * 100L + i, msg.date,
+                            o.optString("mime", "image/webp"), efile, alt);
+                    TLRPC.TL_messageEntityCustomEmoji entity =
+                            new TLRPC.TL_messageEntityCustomEmoji();
+                    entity.offset = o.optInt("offset", 0);
+                    entity.length = alt.length();
+                    entity.document_id = doc.id;
+                    entity.document = doc;
+                    entity.local = true;
+                    msg.entities.add(entity);
+                }
+                return;
+            }
             if ("emoji".equals(kind)) {
                 // Premium/custom emoji: original entity rendering in chat.
                 if (msg.message == null || msg.message.isEmpty()) msg.message = "😀";
@@ -1073,27 +1144,70 @@ public final class HokaBridge {
         }
     }
 
-    /** Original send path entry: plain text, or a premium/custom emoji. */
+    /** Original send path entry: plain text, or premium/custom emoji. */
     public static void sendTextOrEmoji(long peer, String text,
                                        ArrayList<TLRPC.MessageEntity> entities,
                                        MessageObject replyTo) {
+        ArrayList<TLRPC.TL_messageEntityCustomEmoji> customs = new ArrayList<>();
         if (entities != null) {
             for (TLRPC.MessageEntity e : entities) {
                 if (e instanceof TLRPC.TL_messageEntityCustomEmoji) {
-                    TLRPC.TL_messageEntityCustomEmoji ce =
-                            (TLRPC.TL_messageEntityCustomEmoji) e;
-                    TLRPC.Document doc = ce.document != null ? ce.document
-                            : HokaStickers.documentById(ce.document_id);
-                    boolean single = text == null || text.trim().length() <= 4;
-                    if (doc != null && single) {
-                        sendEmojiDocument(peer, doc, text, replyTo);
-                        return;
-                    }
-                    break;
+                    customs.add((TLRPC.TL_messageEntityCustomEmoji) e);
                 }
             }
         }
-        sendFromOriginalChat(peer, text, replyTo);
+        if (customs.isEmpty()) {
+            sendFromOriginalChat(peer, text, replyTo);
+            return;
+        }
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        String fullText = text == null ? "" : text;
+        new Thread(() -> {
+            try {
+                JSONArray arr = new JSONArray();
+                for (TLRPC.TL_messageEntityCustomEmoji ce : customs) {
+                    TLRPC.Document doc = ce.document != null ? ce.document
+                            : HokaStickers.documentById(ce.document_id);
+                    if (doc == null) continue;
+                    java.io.File file = doc.localPath != null
+                            ? new java.io.File(doc.localPath) : null;
+                    if (file == null || !file.exists()) {
+                        file = org.telegram.messenger.FileLoader.getInstance(0)
+                                .getPathToAttach(doc);
+                    }
+                    if (file == null || !file.exists()) continue;
+                    String alt = ce.offset >= 0
+                            && ce.offset + ce.length <= fullText.length()
+                            ? fullText.substring(ce.offset, ce.offset + ce.length)
+                            : "😀";
+                    arr.put(new JSONObject()
+                            .put("alt", alt)
+                            .put("offset", ce.offset)
+                            .put("mime", doc.mime_type != null
+                                    ? doc.mime_type : "image/webp")
+                            .put("name", file.getName())
+                            .put("b64", Base64.encodeToString(
+                                    java.nio.file.Files.readAllBytes(file.toPath()),
+                                    Base64.NO_WRAP)));
+                }
+                if (arr.length() == 0) {
+                    AndroidUtilities.runOnUIThread(() ->
+                            sendFromOriginalChat(peer, fullText, replyTo));
+                    return;
+                }
+                String payload = Base64.encodeToString(
+                        arr.toString().getBytes("UTF-8"), Base64.NO_WRAP);
+                String body = MEDIA_PREFIX + "emojis:application/json:emoji.json:0x0:0\n"
+                        + fullText.replace("\n", " ") + "\n" + payload;
+                AndroidUtilities.runOnUIThread(() ->
+                        sendFromOriginalChat(peer, body, replyTo));
+            } catch (Exception e) {
+                Log.w(HokaApi.TAG, "Hoka custom emoji send failed", e);
+                AndroidUtilities.runOnUIThread(() ->
+                        sendFromOriginalChat(peer, fullText, replyTo));
+            }
+        }).start();
     }
 
     private static void sendEmojiDocument(long peer, TLRPC.Document document,
@@ -1129,5 +1243,33 @@ public final class HokaBridge {
                         sendFromOriginalChat(peer, alt, replyTo));
             }
         }).start();
+    }
+
+    /** Admin announcements / anonymous messages appear once, in-app. */
+    private static void showNewAnnouncements(Context ctx) {
+        HokaStars.fetchAnnouncements(rows -> {
+            if (rows == null) return;
+            SharedPreferences prefs = ctx.getSharedPreferences(
+                    "hoka_stars", Context.MODE_PRIVATE);
+            java.util.Set<String> seen = new java.util.HashSet<>(
+                    prefs.getStringSet("seen_announcements", new java.util.HashSet<>()));
+            boolean changed = false;
+            for (int i = rows.length() - 1; i >= 0; i--) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                String id = row.optString("id");
+                if (seen.contains(id)) continue;
+                seen.add(id);
+                changed = true;
+                String body = row.optString("body", "");
+                boolean anon = row.optBoolean("is_anonymous", false);
+                AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                        (anon ? "رسالة مجهولة: " : "إعلان Hoka: ") + body,
+                        Toast.LENGTH_LONG).show());
+            }
+            if (changed) {
+                prefs.edit().putStringSet("seen_announcements", seen).apply();
+            }
+        });
     }
 }
