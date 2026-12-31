@@ -329,3 +329,22 @@ jobs:
           grep -n "public static int getColor\|getThemeFileValues\|isDefaultTheme\|DEFALT_THEME_ACCENT_ID" $J/org/telegram/ui/ActionBar/Theme.java | head -30
           awk '/public static int getColor\(int key\)/,/^    }/' $J/org/telegram/ui/ActionBar/Theme.java | head -60
           sed -n '4180,4250p' $J/org/telegram/ui/ActionBar/Theme.java
+
+      - name: Round 21 star reaction sheet and buy stars
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== StarsReactionsSheet ==="
+          grep -n "class StarsReactionsSheet\|public StarsReactionsSheet\|anonymous\|top\|sendPaid\|getBalance\|StarsIntro\|buyStars\|insufficient" $J/org/telegram/ui/Stars/StarsReactionsSheet.java | head -50
+          echo "=== sendPaidReaction in StarsController ==="
+          grep -n "sendPaidReaction\|class PendingPaidReactions\|void add(\|doesPaidReactionExist\|paidReaction" $J/org/telegram/ui/Stars/StarsController.java | head -30
+          sed -n '/public void sendPaidReaction/,/^    }/p' $J/org/telegram/ui/Stars/StarsController.java | head -80
+          echo "=== reactions bar paid visibility ==="
+          grep -rn "paidReaction\|PaidReaction\|starsReaction" $J/org/telegram/ui/Components/ReactionsContainerLayout.java $J/org/telegram/ui/ChatActivity.java 2>/dev/null | head -40
+          grep -rn "canSendPaidReaction\|paid_reactions_available\|paidReactionAvailable" $J/org/telegram/ --include=*.java | head -20
+          echo "=== buy stars sheet ==="
+          grep -rn "class StarsIntroActivity\|buyStars\|TL_starsTopupOption\|topup" $J/org/telegram/ui/Stars/*.java | head -40
+          ls $J/org/telegram/ui/Stars/
+          echo "=== message paid reaction count rendering ==="
+          grep -rn "paidReactionCount\|TL_messageReactions\|reactions.*paid\|paid.*count" $J/org/telegram/messenger/MessageObject.java | head -20
