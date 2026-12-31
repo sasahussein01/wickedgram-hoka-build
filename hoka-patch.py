@@ -370,6 +370,76 @@ def settings_hoka_rows(src):
     return src
 patch("org/telegram/ui/SettingsActivity.java", settings_hoka_rows, "settings hoka rows")
 
+
+
+# 14) Buying/sending a gift + profile gifts list on Hoka server.
+def gift_buy_profile(src):
+    src = must_replace(src,
+        "    public void buyStarGift(TL_stars.StarGift gift, boolean anonymous, boolean upgraded, long dialogId, TLRPC.TL_textWithEntities text, Utilities.Callback2<Boolean, String> whenDone) {",
+        """    public void buyStarGift(TL_stars.StarGift gift, boolean anonymous, boolean upgraded, long dialogId, TLRPC.TL_textWithEntities text, Utilities.Callback2<Boolean, String> whenDone) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: deduct stars + record gift on her Supabase server.
+            String receiver = org.telegram.messenger.hoka.HokaBridge.uuidForPeer(dialogId);
+            String slug = gift != null ? gift.slug : null;
+            if (receiver == null || slug == null) {
+                if (whenDone != null) whenDone.run(false, "المستلم غير معروف على سيرفر Hoka");
+                return;
+            }
+            org.telegram.messenger.hoka.HokaStars.sendGift(receiver, slug,
+                    text != null ? text.text : null, anonymous, (ok, msg) -> {
+                        if (whenDone != null) whenDone.run(ok, ok ? null : msg);
+                    });
+            return;
+        }""", "buy gift on Hoka")
+    # GiftsList.load(): the second public void load() with endReached guard
+    src = must_replace(src,
+        """        public void load() {
+            if (loading || endReached) return;""",
+        """        public void load() {
+            if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+                // Hoka: received gifts from her server, original profile UI.
+                if (loading || endReached) return;
+                loading = true;
+                org.telegram.messenger.hoka.HokaStars.fetchMyGifts(rows -> {
+                    loading = false;
+                    endReached = true;
+                    gifts.clear();
+                    if (rows != null) {
+                        java.util.ArrayList<TL_stars.StarGift> catalog =
+                                org.telegram.messenger.hoka.HokaGiftCatalog.buildGifts();
+                        for (int i = 0; i < rows.length(); i++) {
+                            org.json.JSONObject row = rows.optJSONObject(i);
+                            if (row == null) continue;
+                            String slug = row.optString("gift_id");
+                            TL_stars.StarGift gift = null;
+                            for (TL_stars.StarGift g : catalog) {
+                                if (slug.equals(g.slug)) gift = g;
+                            }
+                            if (gift == null) continue;
+                            TL_stars.TL_savedStarGift saved =
+                                    new TL_stars.TL_savedStarGift();
+                            saved.gift = gift;
+                            saved.date = (int) (System.currentTimeMillis() / 1000);
+                            saved.saved_id = i + 1;
+                            saved.name_hidden = row.optBoolean("is_anonymous", false);
+                            String message = row.optString("message", "");
+                            if (!message.isEmpty()) {
+                                saved.message = new TLRPC.TL_textWithEntities();
+                                saved.message.text = message;
+                            }
+                            gifts.add(saved);
+                        }
+                    }
+                    totalCount = gifts.size();
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(
+                            NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
+                });
+                return;
+            }
+            if (loading || endReached) return;""", "profile gifts from Hoka")
+    return src
+patch("org/telegram/ui/Stars/StarsController.java", gift_buy_profile, "gift buy/profile")
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
