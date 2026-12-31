@@ -230,6 +230,49 @@ dump_ui ui-07-after-sticker.xml
 adb shell input keyevent 4
 sleep 2
 
+# --- Premium emoji panel (original EmojiView emoji tab) + send message ---
+adb shell input tap $((W*92/100)) $((H*94/100))
+sleep 4
+dump_ui ui-07b-panel.xml
+tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || tap_text evidence/ui-07b-panel.xml "Emoji" || true
+sleep 4
+adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
+dump_ui ui-07b-emoji-panel.xml
+cat evidence/ui-07b-emoji-panel-texts.txt || true
+# Tap a premium emoji cell in the grid (inserts into the original input).
+adb shell input tap $((W*14/100)) $((H*72/100))
+sleep 3
+adb shell input tap $((W*30/100)) $((H*72/100))
+sleep 3
+adb exec-out screencap -p > evidence/07c-emoji-typed.png
+dump_ui ui-07c-emoji-typed.xml
+# Send the premium-emoji message.
+SEND_XY=$(python3 - <<'PYEOF'
+import re
+xml = open('evidence/ui-07c-emoji-typed.xml', encoding='utf-8', errors='replace').read()
+for node in re.finditer(r'<node[^>]*>', xml):
+    n = node.group(0)
+    if 'content-desc="إرسال"' in n or 'content-desc="Send"' in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if b:
+            x1, y1, x2, y2 = map(int, b.groups())
+            print(x2 - 55, (y1 + y2) // 2)
+            break
+PYEOF
+)
+echo "emoji send tap -> $SEND_XY"
+if [ -n "$SEND_XY" ]; then
+  adb shell input tap $SEND_XY
+else
+  adb shell input tap $((W*8/100)) $((H*62/100))
+fi
+sleep 8
+adb shell input keyevent 4
+sleep 2
+adb exec-out screencap -p > evidence/07d-message-premium-emoji.png
+dump_ui ui-07d-emoji-message.xml
+cat evidence/ui-07d-emoji-message-texts.txt || true
+
 # --- Settings (original) screenshot: back to dialogs, open settings ---
 adb shell input keyevent 4
 sleep 3
@@ -289,6 +332,13 @@ if isinstance(rows2, list) and rows2:
     print("STICKER_ON_SERVER_OK", rows2[0]["created_at"])
 else:
     print("STICKER_ON_SERVER_MISSING")
+q3 = "/rest/v1/direct_messages?select=id,body,created_at&body=like." + urllib.parse.quote("HOKA1:emoji%") + "&order=created_at.desc&limit=5"
+code3, rows3 = req("GET", q3, token=s["access_token"])
+print("emoji verify HTTP", code3, "rows", len(rows3) if isinstance(rows3, list) else rows3)
+if isinstance(rows3, list) and rows3:
+    print("EMOJI_ON_SERVER_OK", rows3[0]["created_at"])
+else:
+    print("EMOJI_ON_SERVER_MISSING")
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
