@@ -259,5 +259,12 @@ public class HokaStars {
             // Model Ube Cream 2%, Backdrop Light Olive 1.5%, Symbol Spellbook 0.2%.
             // Original .tgs fetched from Fragment CDN at build time.
             {"vicecream-219304", "Vice Cream #219304", "🍦", "gift_vicecream-219304.tgs", "75"},
+            // Plush Pepe collectibles Ava sent (original .tgs via Fragment CDN):
+            // #1622 Princess/Fandango/Narcissus, #858 Pink Galaxy/Cyberpunk,
+            // #375 Gucci Leap/Khaki Green/Scarab, #1852 Hue Jester/Sapphire/Lion Head.
+            {"plushpepe-1622", "Plush Pepe #1622", "🐸", "gift_plushpepe-1622.tgs", "2000"},
+            {"plushpepe-858", "Plush Pepe #858", "🐸", "gift_plushpepe-858.tgs", "2000"},
+            {"plushpepe-375", "Plush Pepe #375", "🐸", "gift_plushpepe-375.tgs", "2000"},
+            {"plushpepe-1852", "Plush Pepe #1852", "🐸", "gift_plushpepe-1852.tgs", "2000"},
     };
 }
