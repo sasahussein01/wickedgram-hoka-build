@@ -10,6 +10,9 @@
 alter table public.profiles add column if not exists is_admin boolean not null default false;
 alter table public.profiles add column if not exists is_banned boolean not null default false;
 alter table public.profiles add column if not exists ban_reason text;
+alter table public.profiles add column if not exists username text;
+alter table public.profiles add column if not exists display_name text;
+alter table public.profiles add column if not exists created_at timestamptz default now();
 
 update public.profiles set is_admin = true
 where id = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8';
@@ -24,7 +27,6 @@ create table if not exists public.star_ledger (
   created_by uuid,
   created_at timestamptz not null default now()
 );
-create index if not exists star_ledger_user_idx on public.star_ledger(user_id, created_at desc);
 
 create table if not exists public.gift_catalog (
   id text primary key,
@@ -47,7 +49,6 @@ create table if not exists public.user_gifts (
   opened_at timestamptz,
   created_at timestamptz not null default now()
 );
-create index if not exists user_gifts_receiver_idx on public.user_gifts(receiver_id, created_at desc);
 
 create table if not exists public.star_reactions (
   id uuid primary key default gen_random_uuid(),
@@ -79,25 +80,81 @@ create table if not exists public.system_announcements (
   created_at timestamptz not null default now()
 );
 
+
+-- ---------- schema-drift migration (older tables may already exist) ----------
+-- create table if not exists does not add columns to a pre-existing
+-- table, so add every column this file uses, idempotently, BEFORE any
+-- insert/index/RPC touches them. Defaults keep existing rows valid.
+alter table public.star_ledger add column if not exists user_id uuid;
+alter table public.star_ledger add column if not exists delta bigint not null default 0;
+alter table public.star_ledger add column if not exists reason text not null default '';
+alter table public.star_ledger add column if not exists ref text;
+alter table public.star_ledger add column if not exists created_by uuid;
+alter table public.star_ledger add column if not exists created_at timestamptz not null default now();
+
+alter table public.gift_catalog add column if not exists title_ar text not null default '';
+alter table public.gift_catalog add column if not exists name_ar text not null default '';
+alter table public.gift_catalog add column if not exists emoji_alt text not null default '🎁';
+alter table public.gift_catalog add column if not exists asset_name text not null default '';
+alter table public.gift_catalog add column if not exists price_stars bigint not null default 0;
+alter table public.gift_catalog add column if not exists animated boolean not null default true;
+alter table public.gift_catalog add column if not exists sort int not null default 0;
+alter table public.gift_catalog add column if not exists active boolean not null default true;
+-- keep the legacy name_ar column in sync with title_ar either way
+update public.gift_catalog set name_ar = title_ar
+ where (name_ar is null or name_ar = '') and title_ar is not null and title_ar <> '';
+update public.gift_catalog set title_ar = name_ar
+ where (title_ar is null or title_ar = '') and name_ar is not null and name_ar <> '';
+
+alter table public.user_gifts add column if not exists sender_id uuid;
+alter table public.user_gifts add column if not exists receiver_id uuid;
+alter table public.user_gifts add column if not exists gift_id text;
+alter table public.user_gifts add column if not exists message text;
+alter table public.user_gifts add column if not exists is_anonymous boolean not null default false;
+alter table public.user_gifts add column if not exists opened_at timestamptz;
+alter table public.user_gifts add column if not exists created_at timestamptz not null default now();
+
+alter table public.star_reactions add column if not exists message_ref text not null default '';
+alter table public.star_reactions add column if not exists sender_id uuid;
+alter table public.star_reactions add column if not exists receiver_id uuid;
+alter table public.star_reactions add column if not exists amount bigint not null default 0;
+alter table public.star_reactions add column if not exists show_in_top boolean not null default true;
+alter table public.star_reactions add column if not exists created_at timestamptz not null default now();
+
+alter table public.admin_audit add column if not exists admin_id uuid;
+alter table public.admin_audit add column if not exists action text not null default '';
+alter table public.admin_audit add column if not exists target_id uuid;
+alter table public.admin_audit add column if not exists details jsonb not null default '{}'::jsonb;
+alter table public.admin_audit add column if not exists created_at timestamptz not null default now();
+
+alter table public.system_announcements add column if not exists sender_id uuid;
+alter table public.system_announcements add column if not exists receiver_id uuid;
+alter table public.system_announcements add column if not exists body text not null default '';
+alter table public.system_announcements add column if not exists is_anonymous boolean not null default false;
+alter table public.system_announcements add column if not exists created_at timestamptz not null default now();
+
+create index if not exists star_ledger_user_idx on public.star_ledger(user_id, created_at desc);
+create index if not exists user_gifts_receiver_idx on public.user_gifts(receiver_id, created_at desc);
+
 -- ---------- gift catalog seed (assets bundled in the APK) ----------
-insert into public.gift_catalog (id, title_ar, emoji_alt, asset_name, price_stars, sort) values
-  ('5170145012310081615', 'قلب الحب', '💝', 'gift_5170145012310081615.tgs', 15, 1),
-  ('5170250947678437525', 'صندوق هدايا', '🎁', 'gift_5170250947678437525.tgs', 25, 2),
-  ('5168103777563050263', 'وردة حمراء', '🌹', 'gift_5168103777563050263.tgs', 25, 3),
-  ('5884084605446784134', 'دب بابا نويل', '🧸', 'gift_5884084605446784134.tgs', 50, 4),
-  ('5170144170496491616', 'كعكة عيد ميلاد', '🎂', 'gift_5170144170496491616.tgs', 50, 5),
-  ('5170314324215857265', 'باقة ورد', '💐', 'gift_5170314324215857265.tgs', 50, 6),
-  ('5170564780938756245', 'صاروخ', '🚀', 'gift_5170564780938756245.tgs', 50, 7),
-  ('6028601630662853006', 'زجاجة شمبين', '🍾', 'gift_6028601630662853006.tgs', 50, 8),
-  ('5168043875654172773', 'كأس ذهبي', '🏆', 'gift_5168043875654172773.tgs', 100, 9),
-  ('5170690322832818290', 'خاتم ألماس', '💍', 'gift_5170690322832818290.tgs', 100, 10),
-  ('5170521118301225164', 'جوهرة', '💎', 'gift_5170521118301225164.tgs', 100, 11),
-  ('vicecream-219304', 'Vice Cream #219304', '🍦', 'gift_vicecream-219304.tgs', 75, 12),
-  ('plushpepe-1622', 'Plush Pepe #1622', '🐸', 'gift_plushpepe-1622.tgs', 2000, 13),
-  ('plushpepe-858', 'Plush Pepe #858', '🐸', 'gift_plushpepe-858.tgs', 2000, 14),
-  ('plushpepe-375', 'Plush Pepe #375', '🐸', 'gift_plushpepe-375.tgs', 2000, 15),
-  ('plushpepe-1852', 'Plush Pepe #1852', '🐸', 'gift_plushpepe-1852.tgs', 2000, 16)
-on conflict (id) do update set title_ar = excluded.title_ar, emoji_alt = excluded.emoji_alt,
+insert into public.gift_catalog (id, title_ar, name_ar, emoji_alt, asset_name, price_stars, sort) values
+  ('5170145012310081615', 'قلب الحب', 'قلب الحب', '💝', 'gift_5170145012310081615.tgs', 15, 1),
+  ('5170250947678437525', 'صندوق هدايا', 'صندوق هدايا', '🎁', 'gift_5170250947678437525.tgs', 25, 2),
+  ('5168103777563050263', 'وردة حمراء', 'وردة حمراء', '🌹', 'gift_5168103777563050263.tgs', 25, 3),
+  ('5884084605446784134', 'دب بابا نويل', 'دب بابا نويل', '🧸', 'gift_5884084605446784134.tgs', 50, 4),
+  ('5170144170496491616', 'كعكة عيد ميلاد', 'كعكة عيد ميلاد', '🎂', 'gift_5170144170496491616.tgs', 50, 5),
+  ('5170314324215857265', 'باقة ورد', 'باقة ورد', '💐', 'gift_5170314324215857265.tgs', 50, 6),
+  ('5170564780938756245', 'صاروخ', 'صاروخ', '🚀', 'gift_5170564780938756245.tgs', 50, 7),
+  ('6028601630662853006', 'زجاجة شمبين', 'زجاجة شمبين', '🍾', 'gift_6028601630662853006.tgs', 50, 8),
+  ('5168043875654172773', 'كأس ذهبي', 'كأس ذهبي', '🏆', 'gift_5168043875654172773.tgs', 100, 9),
+  ('5170690322832818290', 'خاتم ألماس', 'خاتم ألماس', '💍', 'gift_5170690322832818290.tgs', 100, 10),
+  ('5170521118301225164', 'جوهرة', 'جوهرة', '💎', 'gift_5170521118301225164.tgs', 100, 11),
+  ('vicecream-219304', 'Vice Cream #219304', 'Vice Cream #219304', '🍦', 'gift_vicecream-219304.tgs', 75, 12),
+  ('plushpepe-1622', 'Plush Pepe #1622', 'Plush Pepe #1622', '🐸', 'gift_plushpepe-1622.tgs', 2000, 13),
+  ('plushpepe-858', 'Plush Pepe #858', 'Plush Pepe #858', '🐸', 'gift_plushpepe-858.tgs', 2000, 14),
+  ('plushpepe-375', 'Plush Pepe #375', 'Plush Pepe #375', '🐸', 'gift_plushpepe-375.tgs', 2000, 15),
+  ('plushpepe-1852', 'Plush Pepe #1852', 'Plush Pepe #1852', '🐸', 'gift_plushpepe-1852.tgs', 2000, 16)
+on conflict (id) do update set title_ar = excluded.title_ar, name_ar = excluded.name_ar, emoji_alt = excluded.emoji_alt,
   asset_name = excluded.asset_name, price_stars = excluded.price_stars,
   sort = excluded.sort, active = true;
 update public.gift_catalog set active = false where id not in (
@@ -277,6 +334,57 @@ begin
                             'balance', public.hoka_balance(me));
 end $$;
 
+
+-- Buy a collectible: buyer pays the catalog price in stars, the owner
+-- (Ava, who auto-owns the collectibles on this server) receives them,
+-- and the gift lands in the receiver's profile. No TON, no fake payment.
+create or replace function public.hoka_buy_collectible(
+  p_gift text, p_receiver uuid default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); price bigint; gid uuid;
+        owner uuid := 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'::uuid;
+        recv uuid := coalesce(p_receiver, auth.uid());
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  perform pg_advisory_xact_lock(hashtext(me::text));
+  select price_stars into price from public.gift_catalog
+   where id = p_gift and active;
+  if price is null then raise exception 'gift not found'; end if;
+  if public.hoka_balance(me) < price then raise exception 'insufficient stars'; end if;
+  insert into public.star_ledger(user_id, delta, reason, ref, created_by)
+  values (me, -price, 'collectible_buy', p_gift, me);
+  if owner <> me then
+    insert into public.star_ledger(user_id, delta, reason, ref, created_by)
+    values (owner, price, 'collectible_sale', p_gift, me);
+  end if;
+  insert into public.user_gifts(sender_id, receiver_id, gift_id, message)
+  values (owner, recv, p_gift, 'هدية قابلة للجمع من سيرفر Hoka')
+  returning id into gid;
+  return jsonb_build_object('gift_row', gid, 'balance', public.hoka_balance(me));
+end $$;
+
+-- Transfer an owned gift to another user (free; ownership row moves by
+-- creating the receiver row from the sender, original row stays as the
+-- sender's history on this server).
+create or replace function public.hoka_transfer_gift(
+  p_gift text, p_receiver uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); gid uuid;
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  if not exists (select 1 from public.user_gifts
+                  where receiver_id = me and gift_id = p_gift)
+     and not public.hoka_is_admin() then
+    raise exception 'gift not owned';
+  end if;
+  insert into public.user_gifts(sender_id, receiver_id, gift_id, message)
+  values (me, p_receiver, p_gift, 'نقل هدية قابلة للجمع')
+  returning id into gid;
+  return jsonb_build_object('gift_row', gid, 'balance', public.hoka_balance(me));
+end $$;
+
 -- ---------- admin RPCs (server-side admin check on every call) ----------
 create or replace function public.hoka_admin_grant_stars(
   p_target uuid, p_amount bigint, p_reason text default 'admin_grant')
@@ -416,6 +524,8 @@ revoke execute on function public.hoka_star_reaction(text, uuid, bigint, boolean
 revoke execute on function public.hoka_message_stars(text) from public, anon;
 revoke execute on function public.hoka_open_gift(uuid) from public, anon;
 revoke execute on function public.hoka_request_stars(bigint) from public, anon;
+revoke execute on function public.hoka_buy_collectible(text, uuid) from public, anon;
+revoke execute on function public.hoka_transfer_gift(text, uuid) from public, anon;
 revoke execute on function public.hoka_admin_grant_stars(uuid, bigint, text) from public, anon;
 revoke execute on function public.hoka_admin_grant_gift(uuid, text, text) from public, anon;
 revoke execute on function public.hoka_admin_ban(uuid, boolean, text) from public, anon;
@@ -432,6 +542,8 @@ grant execute on function public.hoka_star_reaction(text, uuid, bigint, boolean)
 grant execute on function public.hoka_message_stars(text) to authenticated;
 grant execute on function public.hoka_open_gift(uuid) to authenticated;
 grant execute on function public.hoka_request_stars(bigint) to authenticated;
+grant execute on function public.hoka_buy_collectible(text, uuid) to authenticated;
+grant execute on function public.hoka_transfer_gift(text, uuid) to authenticated;
 grant execute on function public.hoka_admin_grant_stars(uuid, bigint, text) to authenticated;
 grant execute on function public.hoka_admin_grant_gift(uuid, text, text) to authenticated;
 grant execute on function public.hoka_admin_ban(uuid, boolean, text) to authenticated;
