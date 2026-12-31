@@ -22,7 +22,8 @@ public class HokaGiftCatalog {
             try {
                 realId = Long.parseLong(row[0]);
             } catch (Exception e) {
-                continue;
+                // Collectible slug (e.g. plushpepe-1852): stable derived id.
+                realId = 900000000000000000L + (row[0].hashCode() & 0x3fffffffL);
             }
             gift.id = realId;
             gift.gift_id = realId;
@@ -55,7 +56,8 @@ public class HokaGiftCatalog {
         for (String[] row : HokaStars.LOCAL_CATALOG) {
             if (row[0].equals(slug)) {
                 long id = 0;
-                try { id = Long.parseLong(row[0]); } catch (Exception ignored) {}
+                try { id = Long.parseLong(row[0]); }
+                catch (Exception ignored) { id = 900000000000000000L + (row[0].hashCode() & 0x3fffffffL); }
                 return HokaStickers.giftDocument(row[3], row[2], id);
             }
         }
