@@ -126,7 +126,13 @@ dump_ui ui-00-permission.xml
 tap_text evidence/ui-00-permission.xml "Allow" || true
 sleep 3
 adb exec-out screencap -p > evidence/01-original-dialogs.png
-dump_ui ui-01-dialogs.xml
+for i in 1 2 3 4 5 6; do
+  dump_ui ui-01-dialogs.xml
+  if ! grep -q "رقم هاتفك" evidence/ui-01-dialogs-texts.txt; then break; fi
+  echo "waiting for dialogs root ($i)"
+  sleep 5
+done
+adb exec-out screencap -p > evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
 if grep -q "رقم هاتفك" evidence/ui-01-dialogs-texts.txt; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
