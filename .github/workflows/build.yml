@@ -69,7 +69,9 @@ jobs:
           # original .tgs animation from Fragment's public NFT CDN.
           for slug in vicecream-219304 plushpepe-1622 plushpepe-858 plushpepe-375 plushpepe-1852; do
             curl -fsSL -A "Mozilla/5.0" "https://nft.fragment.com/gift/${slug}.tgs" -o "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.tgs"
+            curl -fsSL -A "Mozilla/5.0" "https://nft.fragment.com/gift/${slug}.json" -o "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.json" || echo "metadata json missing for ${slug}"
             ls -la "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.tgs"
+            head -c 600 "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.json" || true; echo
           done
           mkdir -p TMessagesProj/src/main/assets/hoka_emoji
           if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d /tmp/hoka-emoji-zip && cp -r /tmp/hoka-emoji-zip/emoji/. TMessagesProj/src/main/assets/hoka_emoji/; fi
