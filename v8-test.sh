@@ -273,6 +273,22 @@ adb exec-out screencap -p > evidence/07d-message-premium-emoji.png
 dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
+# --- Star reaction: long-press message, reactions bar, star sheet ---
+adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*55/100)) 900
+sleep 3
+adb exec-out screencap -p > evidence/07e-reactions-bar.png
+dump_ui ui-07e-reactions.xml
+cat evidence/ui-07e-reactions-texts.txt || true
+tap_text evidence/ui-07e-reactions.xml "⭐" || adb shell input tap $((W*88/100)) $((H*38/100))
+sleep 4
+adb exec-out screencap -p > evidence/07f-star-reaction-sheet.png
+dump_ui ui-07f-star-sheet.xml
+cat evidence/ui-07f-star-sheet-texts.txt || true
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+sleep 2
+
 # --- Settings (original) screenshot: back to dialogs, open settings ---
 adb shell input keyevent 4
 sleep 3
