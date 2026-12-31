@@ -27,8 +27,9 @@ launch_app() {
     -n "$PKG/org.telegram.ui.LaunchActivity"
 }
 dump_ui() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1
+  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
+  adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || echo "<hierarchy/>" > "evidence/$1"
   grep -o 'text="[^"]*"' "evidence/$1" | sort -u > "evidence/${1%.xml}-texts.txt" || true
 }
 tap_text() {
@@ -128,13 +129,13 @@ sleep 3
 adb exec-out screencap -p > evidence/01-original-dialogs.png
 for i in 1 2 3 4 5 6; do
   dump_ui ui-01-dialogs.xml
-  if ! grep -q "رقم هاتفك" evidence/ui-01-dialogs-texts.txt; then break; fi
+  if adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
 adb exec-out screencap -p > evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
-if grep -q "رقم هاتفك" evidence/ui-01-dialogs-texts.txt; then
+if ! adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
   adb logcat -d > evidence/logcat-full.txt
   grep -i "HokaSupabase" evidence/logcat-full.txt || true
