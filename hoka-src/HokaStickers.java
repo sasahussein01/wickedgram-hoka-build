@@ -288,7 +288,7 @@ public class HokaStickers {
         info.hash = 8;
         info.emojis = emoji;
         info.installed = true;
-        info.animated = true;
+        info.flags |= (1 << 5); // TL stickerSet animated flag
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -644,7 +644,7 @@ public class HokaStickers {
         info.hash = 8;
         info.emojis = emoji;
         info.installed = true;
-        info.animated = true;
+        info.flags |= (1 << 5); // TL stickerSet animated flag
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
