@@ -288,3 +288,11 @@ jobs:
           grep -n "class SettingCell" -A 40 $J/org/telegram/ui/SettingsActivity.java | head -60
           grep -n "public Builder setItems\|public Builder setView\|public Builder setTitle" $J/org/telegram/ui/ActionBar/AlertDialog.java | head
           grep -rn "settings_gift\|settings_stars\|settings_premium" $J/org/telegram/ui/SettingsActivity.java | head
+
+      - name: Round 16 theme apply
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          grep -n "currentTheme\|currentNightTheme\|applyTheme\|getDefaultTheme\|loadThemes\|isCurrentThemeDay" $J/org/telegram/ui/ActionBar/Theme.java | head -50
+          grep -rn "Theme.applyTheme\|Theme.setCurrentTheme" $J/org/telegram/ui/ThemeActivity.java $J/org/telegram/messenger/ApplicationLoader.java 2>/dev/null | head -20
