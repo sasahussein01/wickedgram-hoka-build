@@ -151,3 +151,24 @@ jobs:
           grep -n "updateInterfaces =" $J/org/telegram/messenger/NotificationCenter.java
           echo "=== drawer menu items ==="
           grep -rn "CallLog\|R.string.Calls\|R.string.Contacts\|R.string.Settings" $J/com/exteragram/messenger/drawer/*.java $J/org/telegram/ui/DialogsActivity.java 2>/dev/null | head -30
+
+      - name: Round 6 gifts stars
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== gift/star files ==="
+          find $J -iname "*gift*" -o -iname "*star*" | head -60
+          echo "=== TL gift classes ==="
+          grep -rn "class TL_starGift\|class TL_payments_starGifts\|class TL_starsAmount\|class TL_messageActionStarGift\|class TL_payments_savedStarGift" $J/org/telegram/tgnet/*.java | head -20
+          echo "=== StarsController ==="
+          find $J -name "StarsController.java" -exec grep -n "class StarsController\|getBalance\|loadStars\|balanceAvailable" {} \; | head -30
+          echo "=== Gift sheet entry ==="
+          grep -rln "GiftPremium\|giftPremium\|StarsIntroActivity" $J/org/telegram/ui/*.java | head
+          grep -rn "class Gift" $J/org/telegram/ui/Components/*.java $J/org/telegram/ui/*.java 2>/dev/null | head -20
+          echo "=== profile gifts ==="
+          grep -rn "gifts\|Gifts" $J/org/telegram/ui/ProfileActivity.java | head -30
+          echo "=== send stars message ==="
+          grep -rn "paid_message_stars\|sendPaidMessage\|TL_messages_sendPaidReaction\|paidReaction" $J/org/telegram/messenger/*.java $J/org/telegram/ui/ChatActivity.java 2>/dev/null | head -30
+          echo "=== channels ==="
+          grep -rn "isChannel\|CHANNEL" $J/org/telegram/messenger/ChatObject.java | head -10
