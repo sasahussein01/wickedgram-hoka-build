@@ -57,6 +57,26 @@ public final class HokaBridge {
     private static final Handler HANDLER = new Handler(Looper.getMainLooper());
     private static boolean polling;
     private static boolean syncing;
+    // Telegram connection-state values shown by the original dialogs header:
+    // 1 = connecting, 2 = waiting for network, 3 = connected.
+    private static volatile int connectionState = 2;
+    private static volatile int syncFailures = 0;
+    private static volatile long lastSyncOkMs = 0;
+    private static boolean networkCallbackRegistered = false;
+
+    public static int getConnectionState() { return connectionState; }
+
+    private static void setConnectionState(int state) {
+        if (connectionState == state) return;
+        connectionState = state;
+        Log.d(HokaApi.TAG, "Hoka connection state -> " + state);
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                NotificationCenter.getInstance(0)
+                        .postNotificationName(NotificationCenter.didUpdateConnectionState);
+            } catch (Exception ignored) {}
+        });
+    }
 
     private HokaBridge() {}
 
@@ -183,6 +203,7 @@ public final class HokaBridge {
 
     // ------------------------------------------------------------------ sync
     public static void startSync(Context ctx) {
+        registerNetworkCallback(ctx);
         syncNow(ctx);
         if (polling) return;
         polling = true;
@@ -191,40 +212,74 @@ public final class HokaBridge {
             public void run() {
                 Context app = ApplicationLoader.applicationContext;
                 if (app != null) syncNow(app);
-                HANDLER.postDelayed(this, 5000);
+                // Fast while healthy, exponential backoff while failing so a
+                // dead connection neither hammers the server nor stalls.
+                long delay = syncFailures == 0 ? 4000
+                        : Math.min(60_000L, 4000L << Math.min(syncFailures, 4));
+                HANDLER.postDelayed(this, delay);
             }
-        }, 5000);
+        }, 4000);
+    }
+
+    /** Reconnect immediately when Android reports a network coming back. */
+    private static void registerNetworkCallback(Context ctx) {
+        if (networkCallbackRegistered || ctx == null) return;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network network) {
+                    Log.d(HokaApi.TAG, "Network available, Hoka reconnect sync");
+                    syncFailures = 0;
+                    Context app = ApplicationLoader.applicationContext;
+                    if (app != null) syncNow(app);
+                }
+                @Override public void onLost(android.net.Network network) {
+                    setConnectionState(2);
+                }
+            });
+            networkCallbackRegistered = true;
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Network callback registration failed", e);
+        }
+    }
+
+    private static void syncFailed(String where, String err) {
+        syncing = false;
+        syncFailures++;
+        setConnectionState(2);
+        Log.w(HokaApi.TAG, "Hoka sync " + where + " failed (#" + syncFailures + "): " + err);
     }
 
     public static void syncNow(Context ctx) {
         if (syncing || ctx == null) return;
-        HokaApi.Session session = HokaApi.loadSession(ctx);
-        if (session == null || session.userId == null) return;
         syncing = true;
-        HokaApi.fetchProfiles(session, (profiles, err1) -> {
-            if (profiles == null) {
-                syncing = false;
-                Log.w(HokaApi.TAG, "Hoka sync profiles failed: " + err1);
-                return;
-            }
-            HokaApi.fetchMyMessages(session, (messages, err2) -> {
-                if (messages == null) {
-                    syncing = false;
-                    Log.w(HokaApi.TAG, "Hoka sync messages failed: " + err2);
-                    return;
-                }
-                HokaApi.fetchGroups(session, (groups, err3) ->
-                    HokaApi.fetchGroupMembers(session, (members, err4) ->
-                        HokaApi.fetchGroupMessages(session, (groupMessages, err5) -> {
-                            syncing = false;
-                            AndroidUtilities.runOnUIThread(() -> {
-                                applySync(ctx, session, profiles, messages);
-                                applyGroupSync(ctx, session, profiles,
-                                        groups != null ? groups : new JSONArray(),
-                                        members != null ? members : new JSONArray(),
-                                        groupMessages != null ? groupMessages : new JSONArray());
-                            });
-                        })));
+        // Refresh the Supabase access token before it expires; v7 let it die
+        // after ~1h and then every poll failed silently forever.
+        HokaApi.ensureFreshSession(ctx, (session, sessionErr) -> {
+            if (session == null) { syncFailed("session", sessionErr); return; }
+            if (connectionState != 3) setConnectionState(1);
+            HokaApi.fetchProfiles(session, (profiles, err1) -> {
+                if (profiles == null) { syncFailed("profiles", err1); return; }
+                HokaApi.fetchMyMessages(session, (messages, err2) -> {
+                    if (messages == null) { syncFailed("messages", err2); return; }
+                    HokaApi.fetchGroups(session, (groups, err3) ->
+                        HokaApi.fetchGroupMembers(session, (members, err4) ->
+                            HokaApi.fetchGroupMessages(session, (groupMessages, err5) -> {
+                                syncing = false;
+                                syncFailures = 0;
+                                lastSyncOkMs = System.currentTimeMillis();
+                                setConnectionState(3);
+                                AndroidUtilities.runOnUIThread(() -> {
+                                    applySync(ctx, session, profiles, messages);
+                                    applyGroupSync(ctx, session, profiles,
+                                            groups != null ? groups : new JSONArray(),
+                                            members != null ? members : new JSONArray(),
+                                            groupMessages != null ? groupMessages : new JSONArray());
+                                });
+                            })));
+                });
             });
         });
     }
@@ -312,9 +367,11 @@ public final class HokaBridge {
             }
             // Presence heartbeat on the real server (profiles.last_seen_at).
             try {
+                SimpleDateFormat presenceFmt =
+                        new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+                presenceFmt.setTimeZone(TimeZone.getTimeZone("UTC"));
                 JSONObject presence = new JSONObject().put("last_seen_at",
-                        new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-                                .format(new java.util.Date()));
+                        presenceFmt.format(new java.util.Date()));
                 HokaApi.patchProfile(session, presence, (ok, err) -> {});
             } catch (Exception ignored) {}
 
@@ -350,7 +407,9 @@ public final class HokaBridge {
                 }
                 rememberMessage(ctx, msg.id, m.optString("id"));
                 if (!out && firstSyncDone && SEEN_INCOMING.add(m.optString("id"))) {
-                    notifyIncoming(ctx, byUuid.get(peerUuid), msg.message);
+                    notifyIncoming(ctx, byUuid.get(peerUuid),
+                            msg.message != null && msg.message.startsWith(MEDIA_PREFIX)
+                                    ? "ملصق أو وسائط جديدة" : msg.message);
                 } else if (!out) {
                     SEEN_INCOMING.add(m.optString("id"));
                 }
@@ -428,6 +487,7 @@ public final class HokaBridge {
         msg.out = true;
         msg.unread = false;
         msg.message = text;
+        if (text.startsWith(MEDIA_PREFIX)) decodeMedia(ctx, msg);
         if (replyTo != null && replyTo.messageOwner != null) {
             TLRPC.TL_messageReplyHeader header = new TLRPC.TL_messageReplyHeader();
             header.reply_to_msg_id = replyTo.messageOwner.id;
@@ -761,6 +821,34 @@ public final class HokaBridge {
             }
             msg.message = caption;
             msg.attachPath = file.getAbsolutePath();
+            if ("emoji".equals(kind)) {
+                // Premium/custom emoji: original entity rendering in chat.
+                if (msg.message == null || msg.message.isEmpty()) msg.message = "😀";
+                TLRPC.TL_document doc = new TLRPC.TL_document();
+                doc.id = msg.id;
+                doc.access_hash = msg.id;
+                doc.file_reference = new byte[0];
+                doc.date = msg.date;
+                doc.mime_type = mime;
+                doc.size = file.length();
+                doc.localPath = file.getAbsolutePath();
+                TLRPC.TL_documentAttributeCustomEmoji emoji =
+                        new TLRPC.TL_documentAttributeCustomEmoji();
+                emoji.alt = msg.message;
+                emoji.free = true;
+                emoji.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+                doc.attributes.add(emoji);
+                TLRPC.TL_messageEntityCustomEmoji entity =
+                        new TLRPC.TL_messageEntityCustomEmoji();
+                entity.offset = 0;
+                entity.length = msg.message.length();
+                entity.document_id = doc.id;
+                entity.document = doc;
+                entity.local = true;
+                if (msg.entities == null) msg.entities = new ArrayList<>();
+                msg.entities.add(entity);
+                return;
+            }
             if ("photo".equals(kind)) {
                 TLRPC.TL_messageMediaPhoto media = new TLRPC.TL_messageMediaPhoto();
                 TLRPC.TL_photo photo = new TLRPC.TL_photo();
@@ -791,6 +879,12 @@ public final class HokaBridge {
                 TLRPC.TL_documentAttributeFilename fn = new TLRPC.TL_documentAttributeFilename();
                 fn.file_name = name;
                 doc.attributes.add(fn);
+                if ("sticker".equals(kind)) {
+                    TLRPC.TL_documentAttributeSticker sticker =
+                            new TLRPC.TL_documentAttributeSticker();
+                    sticker.alt = caption;
+                    doc.attributes.add(sticker);
+                }
                 if ("voice".equals(kind) || "audio".equals(kind)) {
                     TLRPC.TL_documentAttributeAudio audio = new TLRPC.TL_documentAttributeAudio();
                     audio.voice = "voice".equals(kind);
@@ -874,6 +968,165 @@ public final class HokaBridge {
                 AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
                         "فشل إرسال الوسائط إلى خادم Hoka: " + e.getMessage(),
                         Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    /** Send a bundled Hoka sticker tapped in the original sticker panel. */
+    public static void sendStickerFromOriginalChat(long peer, TLRPC.Document document,
+                                                   MessageObject replyTo) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null || document == null) return;
+        new Thread(() -> {
+            try {
+                String path = document.localPath;
+                java.io.File file = path != null ? new java.io.File(path) : null;
+                if (file == null || !file.exists()) {
+                    file = org.telegram.messenger.FileLoader.getInstance(0)
+                            .getPathToAttach(document);
+                }
+                if (file == null || !file.exists()) {
+                    AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                            "الملصق غير موجود على الجهاز", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                String label = "";
+                for (TLRPC.DocumentAttribute attr : document.attributes) {
+                    if (attr instanceof TLRPC.TL_documentAttributeSticker) {
+                        label = ((TLRPC.TL_documentAttributeSticker) attr).alt;
+                    }
+                }
+                byte[] data = java.nio.file.Files.readAllBytes(file.toPath());
+                String name = file.getName().replace(":", "_").replace("\n", "_");
+                String safeLabel = label == null ? "" : label.replace("\n", " ");
+                String body = MEDIA_PREFIX + "sticker:image/webp:" + name
+                        + ":512x512:0\n" + safeLabel + "\n"
+                        + Base64.encodeToString(data, Base64.NO_WRAP);
+                AndroidUtilities.runOnUIThread(() ->
+                        sendFromOriginalChat(peer, body, replyTo));
+            } catch (Exception e) {
+                Log.w(HokaApi.TAG, "Hoka sticker send failed", e);
+                AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                        "فشل إرسال الملصق إلى خادم Hoka", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    /** Save name/bio from the original UserInfoActivity to Supabase profiles. */
+    public static void updateProfileFromOriginalChat(String firstName, String lastName,
+                                                     String bio, Runnable done) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) { if (done != null) done.run(); return; }
+        String display = ((firstName == null ? "" : firstName.trim()) + " "
+                + (lastName == null ? "" : lastName.trim())).trim();
+        HokaApi.ensureFreshSession(ctx, (session, err) -> {
+            if (session == null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    Toast.makeText(ctx, "تعذر حفظ الملف الشخصي: الجلسة منتهية",
+                            Toast.LENGTH_LONG).show();
+                    if (done != null) done.run();
+                });
+                return;
+            }
+            try {
+                JSONObject fields = new JSONObject()
+                        .put("display_name", display)
+                        .put("bio", bio == null ? "" : bio);
+                HokaApi.patchProfile(session, fields, (ok, perr) ->
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (Boolean.TRUE.equals(ok)) {
+                                try {
+                                    TLRPC.User me = UserConfig.getInstance(0).getCurrentUser();
+                                    if (me != null) {
+                                        me.first_name = firstName;
+                                        me.last_name = lastName;
+                                        MessagesController.getInstance(0).putUser(me, true);
+                                    }
+                                    NotificationCenter.getInstance(0).postNotificationName(
+                                            NotificationCenter.updateInterfaces);
+                                } catch (Exception ignored) {}
+                                Toast.makeText(ctx, "تم حفظ الملف الشخصي على خادم Hoka",
+                                        Toast.LENGTH_SHORT).show();
+                                syncNow(ctx);
+                            } else {
+                                Toast.makeText(ctx, "تعذر حفظ الملف الشخصي: " + perr,
+                                        Toast.LENGTH_LONG).show();
+                            }
+                            if (done != null) done.run();
+                        }));
+            } catch (Exception e) {
+                AndroidUtilities.runOnUIThread(() -> { if (done != null) done.run(); });
+            }
+        });
+    }
+
+    /** Clear the Supabase session (called from patched performLogout). */
+    public static void onLogout(Context ctx) {
+        try {
+            HokaApi.Session s = HokaApi.loadSession(ctx);
+            HokaApi.signOut(s);
+            HokaApi.clearSession(ctx);
+            setConnectionState(2);
+            Log.d(HokaApi.TAG, "Hoka session cleared on logout");
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka logout cleanup failed", e);
+        }
+    }
+
+    /** Original send path entry: plain text, or a premium/custom emoji. */
+    public static void sendTextOrEmoji(long peer, String text,
+                                       ArrayList<TLRPC.MessageEntity> entities,
+                                       MessageObject replyTo) {
+        if (entities != null) {
+            for (TLRPC.MessageEntity e : entities) {
+                if (e instanceof TLRPC.TL_messageEntityCustomEmoji) {
+                    TLRPC.TL_messageEntityCustomEmoji ce =
+                            (TLRPC.TL_messageEntityCustomEmoji) e;
+                    TLRPC.Document doc = ce.document != null ? ce.document
+                            : HokaStickers.documentById(ce.document_id);
+                    boolean single = text == null || text.trim().length() <= 4;
+                    if (doc != null && single) {
+                        sendEmojiDocument(peer, doc, text, replyTo);
+                        return;
+                    }
+                    break;
+                }
+            }
+        }
+        sendFromOriginalChat(peer, text, replyTo);
+    }
+
+    private static void sendEmojiDocument(long peer, TLRPC.Document document,
+                                          String alt, MessageObject replyTo) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        new Thread(() -> {
+            try {
+                java.io.File file = document.localPath != null
+                        ? new java.io.File(document.localPath) : null;
+                if (file == null || !file.exists()) {
+                    file = org.telegram.messenger.FileLoader.getInstance(0)
+                            .getPathToAttach(document);
+                }
+                if (file == null || !file.exists()) {
+                    AndroidUtilities.runOnUIThread(() ->
+                            sendFromOriginalChat(peer, alt, replyTo));
+                    return;
+                }
+                byte[] data = java.nio.file.Files.readAllBytes(file.toPath());
+                String name = file.getName().replace(":", "_").replace("\n", "_");
+                String mime = document.mime_type != null ? document.mime_type : "image/webp";
+                String safeAlt = alt == null || alt.trim().isEmpty() ? "😀"
+                        : alt.trim().replace("\n", " ");
+                String body = MEDIA_PREFIX + "emoji:" + mime + ":" + name
+                        + ":512x512:0\n" + safeAlt + "\n"
+                        + Base64.encodeToString(data, Base64.NO_WRAP);
+                AndroidUtilities.runOnUIThread(() ->
+                        sendFromOriginalChat(peer, body, replyTo));
+            } catch (Exception e) {
+                Log.w(HokaApi.TAG, "Hoka emoji send failed", e);
+                AndroidUtilities.runOnUIThread(() ->
+                        sendFromOriginalChat(peer, alt, replyTo));
             }
         }).start();
     }
