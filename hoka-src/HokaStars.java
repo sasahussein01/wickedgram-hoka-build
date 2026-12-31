@@ -1,0 +1,231 @@
+package org.telegram.messenger.hoka;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
+
+/**
+ * Stars economy, gifts and developer-admin client for Ava's Hoka server.
+ * All privileged work is server-side RPCs (see
+ * supabase/hoka-v8-stars-gifts-admin.sql): balance is a ledger sum,
+ * admin is checked by auth.uid() on the server, bans are enforced by
+ * restrictive RLS on message inserts. The client only displays state.
+ *
+ * Admin account: tg://user?id=15053536673956278, which the bridge id
+ * derivation maps to Supabase uid cf82983a-d4fc-4a0e-b177-e32676eccbb8
+ * (verified: userIdFor(that uuid) == 15053536673956278).
+ */
+public class HokaStars {
+
+    public static final long ADMIN_TELEGRAM_ID = 15053536673956278L;
+    public static final String ADMIN_SUPABASE_UID =
+            "cf82983a-d4fc-4a0e-b177-e32676eccbb8";
+
+    private static volatile long balance = -1;
+    private static volatile boolean isAdmin = false;
+    private static volatile boolean isBanned = false;
+    private static volatile String banReason = null;
+    private static volatile int giftsReceived = 0;
+    private static volatile boolean serverReady = false;
+
+    public static long balance() { return Math.max(0, balance); }
+    public static boolean balanceKnown() { return balance >= 0; }
+    public static boolean isAdmin() { return isAdmin; }
+    public static boolean isBanned() { return isBanned; }
+    public static String banReason() { return banReason; }
+    public static int giftsReceived() { return giftsReceived; }
+    public static boolean serverReady() { return serverReady; }
+
+    /** Local identity check for showing the developer button (server still enforces). */
+    public static boolean isAdminAccount(Context ctx) {
+        HokaApi.Session s = HokaApi.loadSession(ctx);
+        return s != null && (ADMIN_SUPABASE_UID.equals(s.userId)
+                || HokaBridge.userIdFor(s.userId) == ADMIN_TELEGRAM_ID);
+    }
+
+    public interface Done { void run(boolean ok, String message); }
+
+    private static void withSession(Done done,
+                                    java.util.function.Consumer<HokaApi.Session> work) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) { if (done != null) done.run(false, "no context"); return; }
+        HokaApi.ensureFreshSession(ctx, (session, err) -> {
+            if (session == null) {
+                if (done != null) done.run(false, "الجلسة منتهية");
+                return;
+            }
+            work.accept(session);
+        });
+    }
+
+    /** Refresh balance/admin/ban state from the server. */
+    public static void refreshState(Runnable after) {
+        withSession(null, session ->
+                HokaApi.rpc(session, "hoka_my_state", new JSONObject(), (out, err) -> {
+                    if (out != null) {
+                        serverReady = true;
+                        balance = out.optLong("balance", 0);
+                        isAdmin = out.optBoolean("is_admin", false);
+                        isBanned = out.optBoolean("is_banned", false);
+                        banReason = out.isNull("ban_reason")
+                                ? null : out.optString("ban_reason", null);
+                        giftsReceived = out.optInt("gifts_received", 0);
+                        Log.d(HokaApi.TAG, "Hoka state balance=" + balance
+                                + " admin=" + isAdmin + " banned=" + isBanned);
+                        if (isBanned) showBannedNotice();
+                    } else {
+                        Log.w(HokaApi.TAG, "hoka_my_state failed (SQL not applied?): " + err);
+                    }
+                    if (after != null) AndroidUtilities.runOnUIThread(after);
+                }));
+    }
+
+    private static void showBannedNotice() {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        SharedPreferences prefs = ctx.getSharedPreferences("hoka_stars", Context.MODE_PRIVATE);
+        long last = prefs.getLong("ban_notice_at", 0);
+        if (System.currentTimeMillis() - last < 10 * 60_000L) return;
+        prefs.edit().putLong("ban_notice_at", System.currentTimeMillis()).apply();
+        AndroidUtilities.runOnUIThread(() -> Toast.makeText(ctx,
+                "حسابك محظور من Hoka" + (banReason != null ? ": " + banReason : ""),
+                Toast.LENGTH_LONG).show());
+    }
+
+    private static JSONObject args(Object... kv) {
+        JSONObject o = new JSONObject();
+        try {
+            for (int i = 0; i + 1 < kv.length; i += 2) o.put(String.valueOf(kv[i]), kv[i + 1]);
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    private static void rpcDone(String fn, JSONObject a, Done done, String okMsg) {
+        withSession(done, session -> HokaApi.rpc(session, fn, a, (out, err) -> {
+            if (out != null) {
+                if (out.has("balance")) balance = out.optLong("balance", balance);
+                refreshState(null);
+                if (done != null) AndroidUtilities.runOnUIThread(() -> done.run(true, okMsg));
+            } else {
+                String msg = friendlyError(err);
+                if (done != null) AndroidUtilities.runOnUIThread(() -> done.run(false, msg));
+            }
+        }));
+    }
+
+    public static String friendlyError(String err) {
+        if (err == null) return "خطأ غير معروف";
+        if (err.contains("insufficient stars")) return "رصيد النجوم مش كفاية";
+        if (err.contains("admin only")) return "العملية دي للمطور فقط";
+        if (err.contains("banned")) return "حسابك محظور من Hoka";
+        if (err.contains("gift not found")) return "الهدية غير موجودة";
+        if (err.contains("404") || err.contains("PGRST202")
+                || err.contains("Could not find the function")) {
+            return "سيرفر النجوم لسه مش مفعّل: شغّلي سكربت SQL مرة واحدة في Supabase";
+        }
+        return err.length() > 160 ? err.substring(0, 160) : err;
+    }
+
+    // ---- user operations ----
+    public static void sendGift(String receiverUuid, String giftId, String message,
+                                boolean anonymous, Done done) {
+        rpcDone("hoka_send_gift", args("p_receiver", receiverUuid, "p_gift", giftId,
+                "p_message", message, "p_anonymous", anonymous), done, "تم إرسال الهدية ⭐");
+    }
+
+    public static void sendStars(String receiverUuid, long amount, Done done) {
+        rpcDone("hoka_send_stars", args("p_receiver", receiverUuid,
+                "p_amount", amount, "p_ref", "chat"), done, "تم إرسال النجوم ⭐");
+    }
+
+    public static void starReaction(String messageRef, String receiverUuid,
+                                    long amount, Done done) {
+        rpcDone("hoka_star_reaction", args("p_message_ref", messageRef,
+                "p_receiver", receiverUuid, "p_amount", amount), done,
+                "تم إرسال نجمة على المنشور ⭐");
+    }
+
+    public static void openGift(String giftRowId, Done done) {
+        rpcDone("hoka_open_gift", args("p_gift_row", giftRowId), done, "تم فتح الهدية 🎁");
+    }
+
+    // ---- admin operations (server checks admin on every call) ----
+    public static void adminGrantStars(String targetUuid, long amount, Done done) {
+        rpcDone("hoka_admin_grant_stars", args("p_target", targetUuid,
+                "p_amount", amount, "p_reason", "developer_panel"), done,
+                "تم شحن النجوم ⭐");
+    }
+
+    public static void adminGrantGift(String targetUuid, String giftId, Done done) {
+        rpcDone("hoka_admin_grant_gift", args("p_target", targetUuid,
+                "p_gift", giftId, "p_message", "هدية من المطور"), done,
+                "تم منح الهدية 🎁");
+    }
+
+    public static void adminBan(String targetUuid, boolean banned, String reason,
+                                Done done) {
+        rpcDone("hoka_admin_ban", args("p_target", targetUuid,
+                "p_banned", banned, "p_reason", reason), done,
+                banned ? "تم حظر المستخدم" : "تم فك الحظر");
+    }
+
+    public static void adminMessage(String receiverUuid, String body,
+                                    boolean anonymous, Done done) {
+        rpcDone("hoka_admin_message", args("p_receiver", receiverUuid,
+                "p_body", body, "p_anonymous", anonymous), done,
+                receiverUuid == null ? "تم إرسال الإعلان لكل المستخدمين"
+                        : "تم إرسال الرسالة");
+    }
+
+    public static void adminStats(java.util.function.Consumer<JSONObject> cb) {
+        withSession(null, session -> HokaApi.rpc(session, "hoka_admin_stats",
+                new JSONObject(), (out, err) ->
+                        AndroidUtilities.runOnUIThread(() -> cb.accept(out))));
+    }
+
+    // ---- catalog / received gifts / announcements ----
+    public static void fetchCatalog(java.util.function.Consumer<JSONArray> cb) {
+        withSession(null, session -> HokaApi.fetchTable(session,
+                "/rest/v1/gift_catalog?select=*&active=eq.true&order=sort.asc",
+                (rows, err) -> AndroidUtilities.runOnUIThread(() -> cb.accept(rows))));
+    }
+
+    public static void fetchMyGifts(java.util.function.Consumer<JSONArray> cb) {
+        Context ctx = ApplicationLoader.applicationContext;
+        HokaApi.Session s = ctx != null ? HokaApi.loadSession(ctx) : null;
+        if (s == null) { cb.accept(null); return; }
+        withSession(null, session -> HokaApi.fetchTable(session,
+                "/rest/v1/user_gifts?select=*,gift_catalog(title_ar,emoji_alt,asset_name)"
+                        + "&receiver_id=eq." + s.userId
+                        + "&order=created_at.desc&limit=100",
+                (rows, err) -> AndroidUtilities.runOnUIThread(() -> cb.accept(rows))));
+    }
+
+    public static void fetchAnnouncements(java.util.function.Consumer<JSONArray> cb) {
+        withSession(null, session -> HokaApi.fetchTable(session,
+                "/rest/v1/system_announcements?select=*&order=created_at.desc&limit=20",
+                (rows, err) -> cb.accept(rows)));
+    }
+
+    /** Local gift catalog mirror so the sheet renders instantly, server prices win. */
+    public static final String[][] LOCAL_CATALOG = {
+            {"hob", "قلب الحب", "❤️", "hob.webp", "15"},
+            {"mabrouk", "مبروك", "🎉", "mabrouk.webp", "25"},
+            {"helw", "نجمة حلوة", "⭐", "helw.webp", "50"},
+            {"shokran", "شكرًا", "🙏", "shokran.webp", "10"},
+            {"sabah", "صباح الخير", "☀️", "sabah.webp", "10"},
+            {"masa", "مساء الخير", "🌙", "masa.webp", "10"},
+            {"dahk", "ضحكة", "😂", "dahk.webp", "5"},
+            {"tamam", "تمام", "✅", "tamam.webp", "5"},
+            {"ahsan", "أحسنت", "👍", "ahsan.webp", "20"},
+            {"yalla", "يلا بينا", "🚀", "yalla.webp", "100"},
+            {"salam", "سلام", "👋", "salam.webp", "5"},
+            {"sah", "صح كده", "✔️", "sah.webp", "15"},
+    };
+}
