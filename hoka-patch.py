@@ -120,38 +120,8 @@ def media(src):
 patch("org/telegram/messenger/MediaDataController.java", media, "stickers data")
 
 
-# 4) Whole-app restyle: original Theme system, Hoka midnight/cyan/violet
-#    attheme assets for every built-in theme slot (light + dark).
-def theme(src):
-    for old, new in [
-        ('themeInfo.assetName = "bluebubbles.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
-        ('themeInfo.assetName = "darkblue.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
-        ('themeInfo.assetName = "arctic.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
-        ('themeInfo.assetName = "day.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
-        ('themeInfo.assetName = "night.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
-        ('themeInfo.assetName = "monet_light.attheme";', 'themeInfo.assetName = "hoka_light.attheme";'),
-        ('themeInfo.assetName = "monet_dark.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
-        ('themeInfo.assetName = "monet_black.attheme";', 'themeInfo.assetName = "hoka_dark.attheme";'),
-        ("themeInfo.previewBackgroundColor = 0xff95beec;", "themeInfo.previewBackgroundColor = 0xffEEF2FF;"),
-        ("themeInfo.previewOutColor = 0xffd0e6ff;", "themeInfo.previewOutColor = 0xffC9D8FF;"),
-        ("themeInfo.previewBackgroundColor = 0xff5f6e82;", "themeInfo.previewBackgroundColor = 0xff070B1E;"),
-        ("themeInfo.previewInColor = 0xff76869c;", "themeInfo.previewInColor = 0xff18224D;"),
-        ("themeInfo.previewOutColor = 0xff82a8e3;", "themeInfo.previewOutColor = 0xff2B3F96;"),
-    ]:
-        src = must_replace(src, old, new, f"theme {old[:40]}")
-    # Default-accent short-circuit would ignore the attheme and use stock
-    # defaultColors; turn it off so Hoka colors actually apply.
-    src = must_replace(src, "themeInfo.firstAccentIsDefault = true;",
-                       "themeInfo.firstAccentIsDefault = false;", "theme default accent off")
-    src = must_replace(src, "themeInfo.currentAccentId = DEFALT_THEME_ACCENT_ID;",
-                       "themeInfo.currentAccentId = 0;", "theme accent id 0")
-    # Keep attheme colors exact; accent recoloring would shift the identity.
-    src = must_replace(src,
-        "        public boolean fillAccentColors(SparseIntArray currentColorsNoAccent, SparseIntArray currentColors) {",
-        "        public boolean fillAccentColors(SparseIntArray currentColorsNoAccent, SparseIntArray currentColors) {\n            if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return false; // Hoka identity colors are exact",
-        "accent recolor off")
-    return src
-patch("org/telegram/ui/ActionBar/Theme.java", theme, "restyle themes")
+# 4) Style: original Telegram themes/accents untouched (Ava 2027-01-01:
+#    revert restyle, focus on a complete working version first).
 
 
 # 5) Settings: hide MTProto-only rows (folders, devices, premium, stars,
@@ -169,8 +139,6 @@ def settings(src):
         kept.append(line)
     print(f"settings rows hidden: {removed}")
     src = "\n".join(kept)
-    src = src.replace("IconBackgroundColors.ORANGE_DEEP", "IconBackgroundColors.PURPLE")
-    src = src.replace("IconBackgroundColors.ORANGE", "IconBackgroundColors.CYAN")
     return src
 patch("org/telegram/ui/SettingsActivity.java", settings, "settings rows")
 
