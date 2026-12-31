@@ -193,10 +193,10 @@ public class HokaStickers {
                     new TLRPC.TL_documentAttributeCustomEmoji();
             emoji.alt = alt;
             emoji.free = true;
-            TLRPC.TL_inputStickerSetID setId = new TLRPC.TL_inputStickerSetID();
-            setId.id = info.id;
-            setId.access_hash = info.access_hash;
-            emoji.stickerset = setId;
+            TLRPC.TL_inputStickerSetID sidObj = new TLRPC.TL_inputStickerSetID();
+            sidObj.id = info.id;
+            sidObj.access_hash = info.access_hash;
+            emoji.stickerset = sidObj;
             doc.attributes.add(emoji);
             TLRPC.TL_documentAttributeImageSize img =
                     new TLRPC.TL_documentAttributeImageSize();
