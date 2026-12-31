@@ -348,3 +348,22 @@ jobs:
           ls $J/org/telegram/ui/Stars/
           echo "=== message paid reaction count rendering ==="
           grep -rn "paidReactionCount\|TL_messageReactions\|reactions.*paid\|paid.*count" $J/org/telegram/messenger/MessageObject.java | head -20
+
+      - name: Round 22 pending paid reactions close and buy options
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== PendingPaidReactions close/cancel ==="
+          sed -n '1944,2140p' $J/org/telegram/ui/Stars/StarsController.java
+          echo "=== getOptions topup ==="
+          sed -n '305,420p' $J/org/telegram/ui/Stars/StarsController.java
+          echo "=== buy topup ==="
+          sed -n '780,930p' $J/org/telegram/ui/Stars/StarsController.java
+          echo "=== StarsNeededSheet ==="
+          grep -n "class StarsNeededSheet" $J/org/telegram/ui/Stars/StarsIntroActivity.java
+          sed -n '3050,3200p' $J/org/telegram/ui/Stars/StarsIntroActivity.java
+          echo "=== reactions bar star item ==="
+          grep -rn "ReactionLayout\|paid" $J/org/telegram/ui/Components/ReactionsContainerLayout.java | head -30
+          grep -rn "sendPaidReaction\|StarsReactionsSheet" $J/org/telegram/ui/ChatActivity.java | head -20
+          sed -n '36080,36160p' $J/org/telegram/ui/ChatActivity.java
