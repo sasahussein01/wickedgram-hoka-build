@@ -266,3 +266,14 @@ jobs:
           J=TMessagesProj/src/main/java
           sed -n '2136,2240p' $J/org/telegram/ui/Stars/StarsController.java
           grep -n "class PendingPaidReactions" -A 30 $J/org/telegram/ui/Stars/StarsController.java | head -45
+
+      - name: Round 14 buyGift premium
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          sed -n '930,990p' $J/org/telegram/ui/Stars/StarsController.java
+          grep -n "class TL_starsGiftOption" -A 12 $J/org/telegram/tgnet/tl/TL_stars.java | head -18
+          echo "=== new channel flow ==="
+          grep -rn "createChannel\|NewChannel" $J/org/telegram/ui/GroupCreateActivity.java $J/org/telegram/messenger/MessagesController.java 2>/dev/null | head -20
+          grep -n "broadcast" $J/org/telegram/tgnet/TLRPC.java | head -5
