@@ -63,6 +63,8 @@ jobs:
           mkdir -p TMessagesProj/src/main/assets/hoka_stickers
           cp -r ../hoka-assets/stickers/. TMessagesProj/src/main/assets/hoka_stickers/
           ls TMessagesProj/src/main/assets/hoka_stickers/ | wc -l
+          mkdir -p TMessagesProj/src/main/assets/hoka_gifts
+          cp -r ../hoka-assets/gifts/. TMessagesProj/src/main/assets/hoka_gifts/
           cp ../hoka-assets/themes/hoka_light.attheme ../hoka-assets/themes/hoka_dark.attheme TMessagesProj/src/main/assets/
           mkdir -p TMessagesProj/src/main/assets/hoka_emoji
           if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d TMessagesProj/src/main/assets/; fi
