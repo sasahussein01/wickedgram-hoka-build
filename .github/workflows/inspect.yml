@@ -47,3 +47,41 @@ jobs:
           grep -rn "boolean presentFragment" $J/org/telegram/ui/ActionBar/BaseFragment.java $J/org/telegram/ui/ActionBar/ActionBarLayout.java 2>/dev/null | head
           echo "=== fragment class names present ==="
           ls $J/org/telegram/ui/*.java | xargs -n1 basename | grep -iE "privacy|session|premium|wallet|stars|gift|folder|filter|passport|twostep|username|blocked|wallpaper|language|notification|data|proxy|call" | head -60
+
+      - name: Round 2 snippets
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== Theme defaults ==="
+          grep -n "attheme\|DAY_THEME\|NIGHT_THEME\|getCurrentTheme\|applyTheme\|setCurrentTheme\|themesDict.put\|new ThemeInfo" $J/org/telegram/ui/ActionBar/Theme.java | head -80
+          echo "--- day.attheme head ---"; head -30 TMessagesProj/src/main/assets/day.attheme
+          echo "--- night.attheme head ---"; head -30 TMessagesProj/src/main/assets/night.attheme
+          echo "=== MediaDataController sticker methods ==="
+          grep -n "public .*Sticker\|void loadStickers\|getStickerSets\|putStickerSet\|TYPE_IMAGE\|stickersLoaded\|checkStickers" $J/org/telegram/messenger/MediaDataController.java | head -60
+          sed -n '440,470p' $J/org/telegram/messenger/MediaDataController.java
+          echo "=== ChatActivity onStickerSelected ==="
+          grep -n "onStickerSelected" $J/org/telegram/ui/ChatActivity.java | head
+          echo "=== SendMessagesHelper sendMessage signatures ==="
+          grep -n "public void sendMessage\|class SendMessageParams\|public TLRPC.Document document\|params.document" $J/org/telegram/messenger/SendMessagesHelper.java | head -40
+          echo "=== Settings onClick ==="
+          sed -n '1005,1160p' $J/org/telegram/ui/SettingsActivity.java | grep -n "case\|presentFragment\|id ==" | head -60
+          echo "=== PrivacySettings rows ==="
+          grep -n "Row\|fillItems\|SettingCell.Factory.of" $J/org/telegram/ui/PrivacySettingsActivity.java | head -70
+          echo "=== ThemeActivity rows ==="
+          grep -n "Factory.of\|StickersActivity\|Wallpapers\|presentFragment" $J/org/telegram/ui/ThemeActivity.java | head -70
+          echo "=== performLogout body ==="
+          sed -n '16492,16580p' $J/org/telegram/messenger/MessagesController.java
+          echo "=== BaseFragment presentFragment ==="
+          sed -n '805,850p' $J/org/telegram/ui/ActionBar/BaseFragment.java
+          echo "=== TLRPC sticker set / document fields ==="
+          grep -rn "class TL_messages_stickerSet" $J/org/telegram/tgnet/TLRPC.java
+          grep -rn "class TL_stickerSet " $J/org/telegram/tgnet/TLRPC.java
+          grep -rn "class TL_document " $J/org/telegram/tgnet/TLRPC.java
+          grep -rn "class TL_documentAttributeSticker\|class TL_documentAttributeImageSize\|class TL_documentAttributeFilename" $J/org/telegram/tgnet/TLRPC.java
+          echo "=== FileLoader attach path ==="
+          grep -rn "getPathToAttach" $J/org/telegram/messenger/FileLoader.java | head
+          echo "=== UserInfo processDone ==="
+          sed -n '728,800p' $J/org/telegram/ui/UserInfoActivity.java
+          echo "=== ConnectionsManager getConnectionState ==="
+          sed -n '745,775p' $J/org/telegram/tgnet/ConnectionsManager.java
