@@ -78,22 +78,24 @@ create table if not exists public.system_announcements (
 
 -- ---------- gift catalog seed (assets bundled in the APK) ----------
 insert into public.gift_catalog (id, title_ar, emoji_alt, asset_name, price_stars, sort) values
-  ('hob',     'قلب الحب',   '❤️', 'hob.webp',     15,  1),
-  ('mabrouk', 'مبروك',      '🎉', 'mabrouk.webp', 25,  2),
-  ('helw',    'نجمة حلوة',  '⭐', 'helw.webp',    50,  3),
-  ('shokran', 'شكرًا',      '🙏', 'shokran.webp', 10,  4),
-  ('sabah',   'صباح الخير', '☀️', 'sabah.webp',   10,  5),
-  ('masa',    'مساء الخير', '🌙', 'masa.webp',    10,  6),
-  ('dahk',    'ضحكة',       '😂', 'dahk.webp',    5,   7),
-  ('tamam',   'تمام',       '✅', 'tamam.webp',   5,   8),
-  ('ahsan',   'أحسنت',      '👍', 'ahsan.webp',   20,  9),
-  ('yalla',   'يلا بينا',   '🚀', 'yalla.webp',   100, 10),
-  ('salam',   'سلام',       '👋', 'salam.webp',   5,   11),
-  ('sah',     'صح كده',     '✔️', 'sah.webp',     15,  12)
-on conflict (id) do update set
-  title_ar = excluded.title_ar, emoji_alt = excluded.emoji_alt,
+  ('5170145012310081615', 'قلب الحب', '💝', 'gift_5170145012310081615.tgs', 15, 1),
+  ('5170250947678437525', 'صندوق هدايا', '🎁', 'gift_5170250947678437525.tgs', 25, 2),
+  ('5168103777563050263', 'وردة حمراء', '🌹', 'gift_5168103777563050263.tgs', 25, 3),
+  ('5884084605446784134', 'دب بابا نويل', '🧸', 'gift_5884084605446784134.tgs', 50, 4),
+  ('5170144170496491616', 'كعكة عيد ميلاد', '🎂', 'gift_5170144170496491616.tgs', 50, 5),
+  ('5170314324215857265', 'باقة ورد', '💐', 'gift_5170314324215857265.tgs', 50, 6),
+  ('5170564780938756245', 'صاروخ', '🚀', 'gift_5170564780938756245.tgs', 50, 7),
+  ('6028601630662853006', 'زجاجة شمبين', '🍾', 'gift_6028601630662853006.tgs', 50, 8),
+  ('5168043875654172773', 'كأس ذهبي', '🏆', 'gift_5168043875654172773.tgs', 100, 9),
+  ('5170690322832818290', 'خاتم ألماس', '💍', 'gift_5170690322832818290.tgs', 100, 10),
+  ('5170521118301225164', 'جوهرة', '💎', 'gift_5170521118301225164.tgs', 100, 11)
+on conflict (id) do update set title_ar = excluded.title_ar, emoji_alt = excluded.emoji_alt,
   asset_name = excluded.asset_name, price_stars = excluded.price_stars,
   sort = excluded.sort, active = true;
+update public.gift_catalog set active = false where id not in (
+  '5170145012310081615','5170250947678437525','5168103777563050263','5884084605446784134',
+  '5170144170496491616','5170314324215857265','5170564780938756245','6028601630662853006',
+  '5168043875654172773','5170690322832818290','5170521118301225164');
 
 -- ---------- helpers ----------
 create or replace function public.hoka_is_admin()
