@@ -101,7 +101,7 @@ public class HokaStars {
     private static JSONObject args(Object... kv) {
         JSONObject o = new JSONObject();
         try {
-            for (int i = 0; i + 1 < kv.length; i += 2) o.put(String.valueOf(kv[i]), kv[i + 1]);
+            for (int i = 0; i + 1 < kv.length; i += 2) o.put(String.valueOf(kv[i]), kv[i + 1] == null ? JSONObject.NULL : kv[i + 1]);
         } catch (Exception ignored) {}
         return o;
     }
