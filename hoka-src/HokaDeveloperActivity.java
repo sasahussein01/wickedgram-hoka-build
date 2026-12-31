@@ -76,7 +76,6 @@ public class HokaDeveloperActivity extends BaseFragment {
         });
         listView = new UniversalRecyclerView(this, this::fillItems,
                 this::onClick, this::onLongClick);
-        listView.setSections();
         fragmentView = new FrameLayout(context);
         ((FrameLayout) fragmentView).addView(listView);
         return fragmentView;
