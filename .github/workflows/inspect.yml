@@ -304,3 +304,12 @@ jobs:
           J=TMessagesProj/src/main/java
           grep -n '"Blue"\|bluebubbles\|defaultColors\|themeInfo = new ThemeInfo' $J/org/telegram/ui/ActionBar/Theme.java | head -30
           sed -n '3980,4060p' $J/org/telegram/ui/ActionBar/Theme.java
+
+      - name: Round 18 attheme format
+        working-directory: app
+        run: |
+          set +e
+          find . -name "*.attheme" | head
+          head -20 TMessagesProj/src/main/assets/bluebubbles.attheme
+          grep -n "assetName" TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java | head -20
+          sed -n '1540,1600p' TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
