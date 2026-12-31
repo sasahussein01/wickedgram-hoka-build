@@ -42,3 +42,10 @@ forced-update server.
   anonymous messages — all admin checks are server-side by `auth.uid()`.
 - Publish order: build -> emulator gate (screenshots) -> release +
   manifest last, only when the workflow is run with `publish=true`.
+- Gifts are the ORIGINAL Telegram star gifts (real IDs/prices, e.g.
+  Love Heart `5170145012310081615` = 15 stars) with their original `.tgs`
+  animations bundled under `hoka-assets/gifts/`; no invented gifts.
+  Current catalog: heart 15, gift box 25, rose 25, Santa bear 50,
+  cake 50, bouquet 50, rocket 50, champagne 50, trophy 100, ring 100,
+  gem 100. Served from the Hoka Supabase server, rendered by the original
+  GiftSheet/profile UI.
