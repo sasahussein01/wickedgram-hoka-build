@@ -304,8 +304,12 @@ sleep 6
 adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
 cat evidence/ui-08b-gifts-texts.txt || true
-adb shell input keyevent 4
-sleep 2
+# Collectible detail page (original StarGiftSheet) via t.me/nft link
+adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" "$PKG" || true
+sleep 8
+adb exec-out screencap -p > evidence/08c-collectible-detail.png
+dump_ui ui-08c-collectible.xml
+cat evidence/ui-08c-collectible-texts.txt || true
 adb shell input keyevent 4
 sleep 2
 
