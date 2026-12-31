@@ -526,4 +526,42 @@ public final class HokaApi {
             } catch (Exception e) { cb.onResult(false, String.valueOf(e.getMessage())); }
         });
     }
+
+    /** Call a Postgres RPC (stars/gifts/admin) with the user session. */
+    public static void rpc(Session s, String fn, JSONObject args,
+                           Callback<JSONObject> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("POST", "/rest/v1/rpc/" + fn, s.accessToken,
+                        args != null ? args : new JSONObject(), false);
+                if (r.code >= 200 && r.code < 300) {
+                    JSONObject out = new JSONObject();
+                    String body = r.body == null ? "" : r.body.trim();
+                    if (body.startsWith("{")) out = new JSONObject(body);
+                    else out.put("value", body);
+                    cb.onResult(out, null);
+                } else {
+                    cb.onResult(null, "HTTP " + r.code + " " + r.body);
+                }
+            } catch (Exception e) {
+                cb.onResult(null, String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    /** Authenticated table read (catalog, own gifts, announcements). */
+    public static void fetchTable(Session s, String path, Callback<JSONArray> cb) {
+        IO.execute(() -> {
+            try {
+                Resp r = http("GET", path, s.accessToken, null, false);
+                if (r.code >= 200 && r.code < 300) {
+                    cb.onResult(new JSONArray(r.body), null);
+                } else {
+                    cb.onResult(null, "HTTP " + r.code + " " + r.body);
+                }
+            } catch (Exception e) {
+                cb.onResult(null, String.valueOf(e.getMessage()));
+            }
+        });
+    }
 }
