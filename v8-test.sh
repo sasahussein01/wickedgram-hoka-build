@@ -237,6 +237,8 @@ adb shell input keyevent 4
 sleep 2
 
 # --- Premium emoji panel (original EmojiView emoji tab) + send message ---
+dump_ui ui-07a-before-emoji.xml
+if grep -q 'text="Gmail"' evidence/ui-07a-before-emoji.xml; then launch_app; sleep 10; dump_ui ui-07a-before-emoji.xml; tap_text evidence/ui-07a-before-emoji.xml "مصطفى حسين" || true; sleep 5; fi
 adb shell input tap $((W*8/100)) $((H*94/100))
 sleep 4
 dump_ui ui-07b-panel.xml
@@ -309,7 +311,7 @@ adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
 cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
-adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" "$PKG" || true
+adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || adb shell am start -a android.intent.action.VIEW -d "tg://resolve?domain=nft" -p "$PKG" || true
 sleep 8
 adb exec-out screencap -p > evidence/08c-collectible-detail.png
 dump_ui ui-08c-collectible.xml
