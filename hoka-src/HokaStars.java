@@ -255,5 +255,9 @@ public class HokaStars {
             {"5168043875654172773", "كأس ذهبي", "🏆", "gift_5168043875654172773.tgs", "100"},
             {"5170690322832818290", "خاتم ألماس", "💍", "gift_5170690322832818290.tgs", "100"},
             {"5170521118301225164", "جوهرة", "💎", "gift_5170521118301225164.tgs", "100"},
+            // Original Telegram collectible gift (t.me/nft/ViceCream-219304):
+            // Model Ube Cream 2%, Backdrop Light Olive 1.5%, Symbol Spellbook 0.2%.
+            // Original .tgs fetched from Fragment CDN at build time.
+            {"vicecream-219304", "Vice Cream #219304", "🍦", "gift_vicecream-219304.tgs", "75"},
     };
 }
