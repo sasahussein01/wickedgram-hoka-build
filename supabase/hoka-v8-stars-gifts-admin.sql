@@ -55,8 +55,11 @@ create table if not exists public.star_reactions (
   sender_id uuid not null references public.profiles(id) on delete cascade,
   receiver_id uuid references public.profiles(id) on delete set null,
   amount bigint not null check (amount > 0),
+  show_in_top boolean not null default true,
   created_at timestamptz not null default now()
 );
+alter table public.star_reactions
+  add column if not exists show_in_top boolean not null default true;
 
 create table if not exists public.admin_audit (
   id uuid primary key default gen_random_uuid(),
@@ -195,9 +198,12 @@ begin
   return jsonb_build_object('balance', public.hoka_balance(me));
 end $$;
 
--- Stars on a message / channel post (paid reaction).
+-- Stars on a message / channel post (paid reaction), with the original
+-- sheet's "show in top supporters" opt-in stored per reaction.
+drop function if exists public.hoka_star_reaction(text, uuid, bigint);
 create or replace function public.hoka_star_reaction(
-  p_message_ref text, p_receiver uuid, p_amount bigint)
+  p_message_ref text, p_receiver uuid, p_amount bigint,
+  p_show_top boolean default true)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid();
 begin
@@ -212,12 +218,32 @@ begin
     insert into public.star_ledger(user_id, delta, reason, ref, created_by) values
       (p_receiver, p_amount, 'star_reaction_received', p_message_ref, me);
   end if;
-  insert into public.star_reactions(message_ref, sender_id, receiver_id, amount)
-  values (p_message_ref, me, p_receiver, p_amount);
+  insert into public.star_reactions(message_ref, sender_id, receiver_id, amount, show_in_top)
+  values (p_message_ref, me, p_receiver, p_amount, coalesce(p_show_top, true));
   return jsonb_build_object(
     'balance', public.hoka_balance(me),
     'message_stars', (select coalesce(sum(amount),0) from public.star_reactions
                       where message_ref = p_message_ref));
+end $$;
+
+-- Gold star badge total + top supporters for a message/channel post.
+create or replace function public.hoka_message_stars(p_message_ref text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  return jsonb_build_object(
+    'message_stars', (select coalesce(sum(amount),0) from public.star_reactions
+                      where message_ref = p_message_ref),
+    'my_stars', (select coalesce(sum(amount),0) from public.star_reactions
+                 where message_ref = p_message_ref and sender_id = auth.uid()),
+    'top_supporters', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'user_id', t.sender_id, 'stars', t.stars)
+               order by t.stars desc)
+      from (select sender_id, sum(amount) as stars
+              from public.star_reactions
+             where message_ref = p_message_ref and show_in_top
+             group by sender_id order by stars desc limit 10) t), '[]'::jsonb));
 end $$;
 
 create or replace function public.hoka_open_gift(p_gift_row uuid)
@@ -226,6 +252,23 @@ begin
   update public.user_gifts set opened_at = now()
    where id = p_gift_row and receiver_id = auth.uid() and opened_at is null;
   return jsonb_build_object('ok', true);
+end $$;
+
+-- Honest top-up request (no real payment on her server): the request
+-- reaches the developer; only the developer charges stars for real.
+create or replace function public.hoka_request_stars(p_amount bigint)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); mid uuid;
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  if public.hoka_is_banned(me) then raise exception 'banned'; end if;
+  if p_amount <= 0 then raise exception 'amount must be positive'; end if;
+  insert into public.system_announcements(sender_id, receiver_id, body, is_anonymous)
+  values (me, 'cf82983a-d4fc-4a0e-b177-e32676eccbb8',
+          'طلب شحن ' || p_amount || ' نجمة ⭐ من مستخدم ' || me::text, false)
+  returning id into mid;
+  return jsonb_build_object('ok', true, 'request_id', mid,
+                            'balance', public.hoka_balance(me));
 end $$;
 
 -- ---------- admin RPCs (server-side admin check on every call) ----------
@@ -363,8 +406,10 @@ revoke execute on function public.hoka_protect_profile_flags() from public, anon
 revoke execute on function public.hoka_my_state() from public, anon;
 revoke execute on function public.hoka_send_gift(uuid, text, text, boolean) from public, anon;
 revoke execute on function public.hoka_send_stars(uuid, bigint, text) from public, anon;
-revoke execute on function public.hoka_star_reaction(text, uuid, bigint) from public, anon;
+revoke execute on function public.hoka_star_reaction(text, uuid, bigint, boolean) from public, anon;
+revoke execute on function public.hoka_message_stars(text) from public, anon;
 revoke execute on function public.hoka_open_gift(uuid) from public, anon;
+revoke execute on function public.hoka_request_stars(bigint) from public, anon;
 revoke execute on function public.hoka_admin_grant_stars(uuid, bigint, text) from public, anon;
 revoke execute on function public.hoka_admin_grant_gift(uuid, text, text) from public, anon;
 revoke execute on function public.hoka_admin_ban(uuid, boolean, text) from public, anon;
@@ -373,8 +418,10 @@ revoke execute on function public.hoka_admin_stats() from public, anon;
 grant execute on function public.hoka_my_state() to authenticated;
 grant execute on function public.hoka_send_gift(uuid, text, text, boolean) to authenticated;
 grant execute on function public.hoka_send_stars(uuid, bigint, text) to authenticated;
-grant execute on function public.hoka_star_reaction(text, uuid, bigint) to authenticated;
+grant execute on function public.hoka_star_reaction(text, uuid, bigint, boolean) to authenticated;
+grant execute on function public.hoka_message_stars(text) to authenticated;
 grant execute on function public.hoka_open_gift(uuid) to authenticated;
+grant execute on function public.hoka_request_stars(bigint) to authenticated;
 grant execute on function public.hoka_admin_grant_stars(uuid, bigint, text) to authenticated;
 grant execute on function public.hoka_admin_grant_gift(uuid, text, text) to authenticated;
 grant execute on function public.hoka_admin_ban(uuid, boolean, text) to authenticated;
