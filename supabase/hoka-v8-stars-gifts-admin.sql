@@ -103,7 +103,9 @@ update public.gift_catalog set active = false where id not in (
 -- patched client editing its own profile row cannot become admin.
 create or replace function public.hoka_is_admin()
 returns boolean language sql stable security definer set search_path = public as $$
-  select auth.uid() = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'::uuid;
+  -- coalesce is critical: auth.uid() is NULL for anon, and
+  -- "if not null" does not raise, which would let anon pass admin checks.
+  select coalesce(auth.uid() = 'cf82983a-d4fc-4a0e-b177-e32676eccbb8'::uuid, false);
 $$;
 
 -- Protect admin/ban flags from direct profile edits by non-admins.
@@ -358,6 +360,16 @@ where not exists (select 1 from public.star_ledger
 revoke execute on function public.hoka_audit(text, uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public.hoka_balance(uuid) from public, anon, authenticated;
 revoke execute on function public.hoka_protect_profile_flags() from public, anon, authenticated;
+revoke execute on function public.hoka_my_state() from public, anon;
+revoke execute on function public.hoka_send_gift(uuid, text, text, boolean) from public, anon;
+revoke execute on function public.hoka_send_stars(uuid, bigint, text) from public, anon;
+revoke execute on function public.hoka_star_reaction(text, uuid, bigint) from public, anon;
+revoke execute on function public.hoka_open_gift(uuid) from public, anon;
+revoke execute on function public.hoka_admin_grant_stars(uuid, bigint, text) from public, anon;
+revoke execute on function public.hoka_admin_grant_gift(uuid, text, text) from public, anon;
+revoke execute on function public.hoka_admin_ban(uuid, boolean, text) from public, anon;
+revoke execute on function public.hoka_admin_message(uuid, text, boolean) from public, anon;
+revoke execute on function public.hoka_admin_stats() from public, anon;
 grant execute on function public.hoka_my_state() to authenticated;
 grant execute on function public.hoka_send_gift(uuid, text, text, boolean) to authenticated;
 grant execute on function public.hoka_send_stars(uuid, bigint, text) to authenticated;
