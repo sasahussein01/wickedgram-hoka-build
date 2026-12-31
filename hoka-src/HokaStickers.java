@@ -158,6 +158,7 @@ public class HokaStickers {
         info.count = files.size();
         info.hash = 8;
         info.emojis = true;
+        info.installed = true;
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -286,6 +287,8 @@ public class HokaStickers {
         info.short_name = shortName;
         info.hash = 8;
         info.emojis = emoji;
+        info.installed = true;
+        info.animated = true;
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -640,6 +643,8 @@ public class HokaStickers {
         info.short_name = shortName;
         info.hash = 8;
         info.emojis = emoji;
+        info.installed = true;
+        info.animated = true;
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
