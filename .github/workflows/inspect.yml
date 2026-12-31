@@ -258,3 +258,11 @@ jobs:
           grep -rn "sendPaidReaction" $J/org/telegram/ --include=*.java | head -20
           echo "=== group/channel create ==="
           grep -rn "createGroup\|TL_messages_createChat\|TL_channels_createChannel" $J/org/telegram/messenger/MessagesController.java | head -20
+
+      - name: Round 13 paid reaction signature
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          sed -n '2136,2240p' $J/org/telegram/ui/Stars/StarsController.java
+          grep -n "class PendingPaidReactions" -A 30 $J/org/telegram/ui/Stars/StarsController.java | head -45
