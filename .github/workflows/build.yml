@@ -65,6 +65,12 @@ jobs:
           ls TMessagesProj/src/main/assets/hoka_stickers/ | wc -l
           mkdir -p TMessagesProj/src/main/assets/hoka_gifts
           cp -r ../hoka-assets/gifts/. TMessagesProj/src/main/assets/hoka_gifts/
+          # Original collectible gifts Ava sent (t.me/nft/...): fetch the
+          # original .tgs animation from Fragment's public NFT CDN.
+          for slug in vicecream-219304; do
+            curl -fsSL -A "Mozilla/5.0" "https://nft.fragment.com/gift/${slug}.tgs" -o "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.tgs"
+            ls -la "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.tgs"
+          done
           mkdir -p TMessagesProj/src/main/assets/hoka_emoji
           if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d /tmp/hoka-emoji-zip && cp -r /tmp/hoka-emoji-zip/emoji/. TMessagesProj/src/main/assets/hoka_emoji/; fi
           ls TMessagesProj/src/main/assets/hoka_emoji/
