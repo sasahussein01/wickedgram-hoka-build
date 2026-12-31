@@ -192,7 +192,7 @@ for node in re.finditer(r'<node[^>]*>', xml):
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
         if b:
             x1, y1, x2, y2 = map(int, b.groups())
-            print(x2 - 55, (y1 + y2) // 2)
+            print((x1 + x2) // 2, (y1 + y2) // 2)
             break
 PYEOF
 )
@@ -202,7 +202,7 @@ if [ -n "$SEND_XY" ]; then
 elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
-  adb shell input tap $((W*8/100)) $((H*62/100))
+  adb shell input tap $((W*92/100)) $((H*60/100))
 fi
 sleep 8
 adb exec-out screencap -p > evidence/04-original-chat-sent.png
@@ -234,7 +234,7 @@ sleep 2
 adb shell input tap $((W*92/100)) $((H*94/100))
 sleep 4
 dump_ui ui-07b-panel.xml
-tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || tap_text evidence/ui-07b-panel.xml "Emoji" || true
+adb shell input tap $((W*33/100)) $((H*95/100))
 sleep 4
 adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
@@ -256,7 +256,7 @@ for node in re.finditer(r'<node[^>]*>', xml):
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
         if b:
             x1, y1, x2, y2 = map(int, b.groups())
-            print(x2 - 55, (y1 + y2) // 2)
+            print((x1 + x2) // 2, (y1 + y2) // 2)
             break
 PYEOF
 )
@@ -264,7 +264,7 @@ echo "emoji send tap -> $SEND_XY"
 if [ -n "$SEND_XY" ]; then
   adb shell input tap $SEND_XY
 else
-  adb shell input tap $((W*8/100)) $((H*62/100))
+  adb shell input tap $((W*92/100)) $((H*60/100))
 fi
 sleep 8
 adb shell input keyevent 4
@@ -293,7 +293,10 @@ sleep 2
 adb shell input keyevent 4
 sleep 3
 dump_ui ui-08-dialogs-again.xml
-tap_text evidence/ui-08-dialogs-again.xml "الإعدادات" || tap_text evidence/ui-08-dialogs-again.xml "Settings" || true
+adb shell input tap $((W*83/100)) $((H*93/100))
+sleep 4
+dump_ui ui-08a-profile.xml
+tap_text evidence/ui-08a-profile.xml "الإعدادات" || tap_text evidence/ui-08a-profile.xml "Settings" || true
 sleep 5
 adb exec-out screencap -p > evidence/08-settings.png
 dump_ui ui-08-settings.xml
