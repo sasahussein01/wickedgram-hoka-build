@@ -154,6 +154,7 @@ else
   adb shell input tap $((W/2)) $((H*22/100))
   sleep 8
 fi
+sleep 6
 adb exec-out screencap -p > evidence/02-original-chat.png
 dump_ui ui-02-chat.xml
 cat evidence/ui-02-chat-texts.txt
@@ -197,8 +198,10 @@ for node in re.finditer(r'<node[^>]*>', xml):
 PYEOF
 )
 echo "send tap -> $SEND_XY"
-if [ -n "$SEND_XY" ]; then
-  adb shell input tap $SEND_XY
+if true; then
+  SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
+  W=${SIZE%x*}; H=${SIZE#*x}
+  adb shell input tap $((W*92/100)) $((H*60/100))
 elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
@@ -213,8 +216,8 @@ cat evidence/ui-04-sent-texts.txt
 dump_ui ui-05-chat-before-stickers.xml
 SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
-# Emoji button sits at the start edge of the original input bar (RTL: right side).
-adb shell input tap $((W*92/100)) $((H*94/100))
+# Emoji button sits at the LEFT edge of the original input bar (keyboard open).
+adb shell input tap $((W*8/100)) $((H*60/100))
 sleep 4
 adb exec-out screencap -p > evidence/05-sticker-panel.png
 dump_ui ui-05-stickers.xml
@@ -231,7 +234,7 @@ adb shell input keyevent 4
 sleep 2
 
 # --- Premium emoji panel (original EmojiView emoji tab) + send message ---
-adb shell input tap $((W*92/100)) $((H*94/100))
+adb shell input tap $((W*8/100)) $((H*94/100))
 sleep 4
 dump_ui ui-07b-panel.xml
 adb shell input tap $((W*33/100)) $((H*95/100))
@@ -261,11 +264,7 @@ for node in re.finditer(r'<node[^>]*>', xml):
 PYEOF
 )
 echo "emoji send tap -> $SEND_XY"
-if [ -n "$SEND_XY" ]; then
-  adb shell input tap $SEND_XY
-else
-  adb shell input tap $((W*92/100)) $((H*60/100))
-fi
+adb shell input tap $((W*92/100)) $((H*60/100))
 sleep 8
 adb shell input keyevent 4
 sleep 2
@@ -293,11 +292,9 @@ sleep 2
 adb shell input keyevent 4
 sleep 3
 dump_ui ui-08-dialogs-again.xml
-adb shell input tap $((W*83/100)) $((H*93/100))
-sleep 4
+adb shell input tap $((W*60/100)) $((H*95/100))
+sleep 6
 dump_ui ui-08a-profile.xml
-tap_text evidence/ui-08a-profile.xml "الإعدادات" || tap_text evidence/ui-08a-profile.xml "Settings" || true
-sleep 5
 adb exec-out screencap -p > evidence/08-settings.png
 dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
