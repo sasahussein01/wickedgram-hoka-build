@@ -236,3 +236,15 @@ jobs:
           echo "=== GiftsList load ==="
           grep -n "public void load()\|boolean loading\|totalCount" $J/org/telegram/ui/Stars/StarsController.java | head -20
           sed -n '/        public void load() {/,/^        }/p' $J/org/telegram/ui/Stars/StarsController.java | head -80
+
+      - name: Round 11 saved gift fields
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          grep -n "class SavedStarGift\|class TL_savedStarGift" $J/org/telegram/tgnet/tl/TL_stars.java | head
+          sed -n '/public static class SavedStarGift/,/public static class TL_savedStarGift/p' $J/org/telegram/tgnet/tl/TL_stars.java | head -70
+          echo "=== buyStarGift head ==="
+          sed -n '2648,2700p' $J/org/telegram/ui/Stars/StarsController.java
+          echo "=== TL_textWithEntities ==="
+          grep -n "class TL_textWithEntities" -A 8 $J/org/telegram/tgnet/TLRPC.java | head -12
