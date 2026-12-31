@@ -399,6 +399,7 @@ public final class HokaBridge {
                 rememberPeer(ctx, peerId, peerUuid);
                 TLRPC.TL_message msg = new TLRPC.TL_message();
                 msg.id = messageIdFor(m.optString("id"));
+                msg.dialog_id = peerId;
                 msg.date = parseDate(m.optString("created_at"));
                 msg.out = out;
                 msg.unread = !out && (m.isNull("read_at") || m.optString("read_at").isEmpty());
@@ -491,6 +492,7 @@ public final class HokaBridge {
         }
         TLRPC.TL_message msg = new TLRPC.TL_message();
         msg.id = messageIdFor(clientId);
+        msg.dialog_id = peer;
         msg.date = (int) (System.currentTimeMillis() / 1000);
         msg.out = true;
         msg.unread = false;
@@ -697,6 +699,7 @@ public final class HokaBridge {
                 boolean out = session.userId.equals(m.optString("sender_id"));
                 TLRPC.TL_message msg = new TLRPC.TL_message();
                 msg.id = messageIdFor(m.optString("id"));
+                msg.dialog_id = -chatId;
                 msg.date = parseDate(m.optString("created_at", ""));
                 msg.out = out;
                 msg.unread = false;
