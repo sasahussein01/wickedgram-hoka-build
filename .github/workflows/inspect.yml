@@ -248,3 +248,13 @@ jobs:
           sed -n '2648,2700p' $J/org/telegram/ui/Stars/StarsController.java
           echo "=== TL_textWithEntities ==="
           grep -n "class TL_textWithEntities" -A 8 $J/org/telegram/tgnet/TLRPC.java | head -12
+
+      - name: Round 12 star reactions channels
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          grep -n "class StarsReactionsSheet\|sendPaidReaction\|TL_messages_sendPaidReaction\|paidReaction" $J/org/telegram/ui/Stars/StarsReactionsSheet.java $J/org/telegram/ui/Stars/StarsController.java $J/org/telegram/messenger/MessagesController.java 2>/dev/null | head -40
+          grep -rn "sendPaidReaction" $J/org/telegram/ --include=*.java | head -20
+          echo "=== group/channel create ==="
+          grep -rn "createGroup\|TL_messages_createChat\|TL_channels_createChannel" $J/org/telegram/messenger/MessagesController.java | head -20
