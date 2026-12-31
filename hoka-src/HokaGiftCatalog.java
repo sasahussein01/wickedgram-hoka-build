@@ -1,39 +1,100 @@
 package org.telegram.messenger.hoka;
 
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Locale;
 
 /**
  * Original Telegram star-gifts catalog (real gift IDs, real star prices,
  * original .tgs animations) served from Ava's Hoka server instead of
  * Telegram servers. Builds original TL_starGift objects so the ORIGINAL
  * GiftSheet / SendGiftSheet / profile gifts UI renders them unchanged.
+ *
+ * Collectibles Ava sent as t.me/nft links are built as original
+ * TL_starGiftUnique objects with model/backdrop/symbol attributes, so the
+ * ORIGINAL StarGiftSheet detail page (owner, traits, rarity, quantity,
+ * buy button) and ResaleGiftsFragment render them unchanged, fed by
+ * Hoka data. The .tgs animation and the metadata .json are the original
+ * files fetched from Fragment's public NFT CDN at build time; nothing is
+ * redrawn or handmade.
  */
 public class HokaGiftCatalog {
 
+    // slug(db), canonical slug, title, num, model, backdrop, symbol,
+    // rarity permille model/backdrop/symbol (0 = unknown), issued, total,
+    // backdrop center/edge/pattern/text colors (ARGB hex, no alpha byte
+    // handling needed: full 0xFF...... values).
+    private static final String[][] COLLECTIBLES = {
+            {"vicecream-219304", "ViceCream-219304", "Vice Cream", "219304",
+                    "Ube Cream", "Light Olive", "Spellbook", "20", "15", "2",
+                    "445403", "490553", "FFB7C48A", "FF7E9B4F", "FF5F7A38", "FFFFFFFF"},
+            {"plushpepe-1622", "PlushPepe-1622", "Plush Pepe", "1622",
+                    "Princess", "Fandango", "Narcissus", "0", "0", "0",
+                    "2825", "2861", "FFD96BC0", "FF8E3FA8", "FF6E2B8A", "FFFFFFFF"},
+            {"plushpepe-858", "PlushPepe-858", "Plush Pepe", "858",
+                    "Pink Galaxy", "Cyberpunk", "", "0", "0", "0",
+                    "2825", "2861", "FF7A4FD0", "FF3B2A7A", "FF2A1D5C", "FFFFFFFF"},
+            {"plushpepe-375", "PlushPepe-375", "Plush Pepe", "375",
+                    "Gucci Leap", "Khaki Green", "Scarab", "0", "0", "0",
+                    "2825", "2861", "FF9AA86B", "FF5F6E3E", "FF46522E", "FFFFFFFF"},
+            {"plushpepe-1852", "PlushPepe-1852", "Plush Pepe", "1852",
+                    "Hue Jester", "Sapphire", "Lion Head", "30", "20", "4",
+                    "2825", "2861", "FF6FB7F2", "FF3E7BD6", "FF2B5CA8", "FFFFFFFF"},
+    };
+
+    public static boolean isCollectible(String slug) {
+        return collectibleRow(slug) != null;
+    }
+
+    private static String[] collectibleRow(String slug) {
+        if (slug == null) return null;
+        for (String[] row : COLLECTIBLES) {
+            if (row[0].equalsIgnoreCase(slug) || row[1].equalsIgnoreCase(slug)) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    /** DB gift id (lowercase slug) for a catalog slug, or the slug itself. */
+    public static String dbIdForSlug(String slug) {
+        String[] row = collectibleRow(slug);
+        return row != null ? row[0] : slug;
+    }
+
+    private static long derivedId(String dbSlug) {
+        return 900000000000000000L + (dbSlug.hashCode() & 0x3fffffffL);
+    }
+
     public static ArrayList<TL_stars.StarGift> buildGifts() {
         ArrayList<TL_stars.StarGift> out = new ArrayList<>();
-        String[][] catalog = HokaStars.LOCAL_CATALOG;
-        for (String[] row : catalog) {
+        for (String[] row : HokaStars.LOCAL_CATALOG) {
+            String[] col = collectibleRow(row[0]);
+            if (col != null) {
+                out.add(buildCollectible(row, col));
+                continue;
+            }
             TL_stars.TL_starGift gift = new TL_stars.TL_starGift();
             long realId;
             try {
                 realId = Long.parseLong(row[0]);
             } catch (Exception e) {
-                // Collectible slug (e.g. plushpepe-1852): stable derived id.
-                realId = 900000000000000000L + (row[0].hashCode() & 0x3fffffffL);
+                realId = derivedId(row[0]);
             }
             gift.id = realId;
             gift.gift_id = realId;
             gift.title = row[1];
             gift.slug = row[0];
-            try {
-                gift.stars = Long.parseLong(row[4]);
-            } catch (Exception e) {
-                gift.stars = 15;
-            }
+            gift.stars = parseLong(row[4], 15);
             gift.convert_stars = gift.stars;
             gift.availability_remains = 999999;
             gift.availability_total = 999999;
@@ -45,6 +106,145 @@ public class HokaGiftCatalog {
         return out;
     }
 
+    private static TL_stars.TL_starGiftUnique buildCollectible(String[] row, String[] col) {
+        long id = derivedId(col[0]);
+        TL_stars.TL_starGiftUnique gift = new TL_stars.TL_starGiftUnique();
+        gift.id = id;
+        gift.gift_id = id;
+        gift.title = col[2];
+        gift.slug = col[1];
+        gift.num = (int) parseLong(col[3], 0);
+        gift.stars = parseLong(row[4], 15);
+        gift.convert_stars = gift.stars;
+        gift.limited = true;
+        gift.sold_out = false;
+        gift.availability_issued = (int) parseLong(col[10], 0);
+        gift.availability_total = (int) parseLong(col[11], 0);
+        gift.availability_remains = 1;
+        gift.availability_resale = 1;
+        gift.sticker = HokaStickers.giftDocument(row[3], row[2], id);
+        // Owner on Ava's server is Ava's account (auto-granted in SQL).
+        TLRPC.TL_peerUser owner = new TLRPC.TL_peerUser();
+        owner.user_id = HokaStars.ADMIN_TELEGRAM_ID;
+        gift.owner_id = owner;
+        gift.owner_name = "Ava";
+        gift.resell_amount = new ArrayList<>();
+        gift.resell_amount.add(TL_stars.StarsAmount.ofStars(gift.stars));
+
+        // Traits: original metadata .json (bundled at build time) wins,
+        // the table above is the fallback for names/rarity we verified.
+        String model = col[4], backdrop = col[5], symbol = col[6];
+        int modelRarity = (int) parseLong(col[7], 0);
+        int backdropRarity = (int) parseLong(col[8], 0);
+        int symbolRarity = (int) parseLong(col[9], 0);
+        JSONObject meta = readMetadata(col[0]);
+        if (meta != null) {
+            String[] traits = traitsFromMetadata(meta);
+            if (!traits[0].isEmpty()) model = traits[0];
+            if (!traits[1].isEmpty()) backdrop = traits[1];
+            if (!traits[2].isEmpty()) symbol = traits[2];
+        }
+
+        if (!model.isEmpty()) {
+            TL_stars.starGiftAttributeModel attr = new TL_stars.starGiftAttributeModel();
+            attr.name = model;
+            attr.document = gift.sticker;
+            attr.rarity = rarity(modelRarity);
+            gift.attributes.add(attr);
+        }
+        if (!symbol.isEmpty()) {
+            TL_stars.starGiftAttributePattern attr = new TL_stars.starGiftAttributePattern();
+            attr.name = symbol;
+            attr.document = gift.sticker;
+            attr.rarity = rarity(symbolRarity);
+            gift.attributes.add(attr);
+        }
+        if (!backdrop.isEmpty()) {
+            TL_stars.starGiftAttributeBackdrop attr = new TL_stars.starGiftAttributeBackdrop();
+            attr.name = backdrop;
+            attr.backdrop_id = (int) (id & 0x7fffffffL);
+            attr.center_color = (int) parseLong(col[12], 0xFF6FB7F2L);
+            attr.edge_color = (int) parseLong(col[13], 0xFF3E7BD6L);
+            attr.pattern_color = (int) parseLong(col[14], 0xFF2B5CA8L);
+            attr.text_color = (int) parseLong(col[15], 0xFFFFFFFFL);
+            attr.rarity = rarity(backdropRarity);
+            gift.attributes.add(attr);
+        }
+        return gift;
+    }
+
+    private static TL_stars.StarGiftAttributeRarity rarity(int permille) {
+        TL_stars.TL_starGiftAttributeRarity r = new TL_stars.TL_starGiftAttributeRarity();
+        r.permille = permille;
+        return r;
+    }
+
+    /** Original Fragment metadata bundled as assets/hoka_gifts/gift_<slug>.json. */
+    private static JSONObject readMetadata(String dbSlug) {
+        try {
+            Context ctx = ApplicationLoader.applicationContext;
+            if (ctx == null) return null;
+            try (InputStream in = ctx.getAssets().open("hoka_gifts/gift_" + dbSlug + ".json")) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                return new JSONObject(out.toString("UTF-8"));
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Returns {model, backdrop, symbol} from TON NFT metadata shapes. */
+    private static String[] traitsFromMetadata(JSONObject meta) {
+        String[] out = {"", "", ""};
+        try {
+            JSONArray attrs = meta.optJSONArray("attributes");
+            if (attrs != null) {
+                for (int i = 0; i < attrs.length(); i++) {
+                    JSONObject a = attrs.optJSONObject(i);
+                    if (a == null) continue;
+                    String type = a.optString("trait_type", a.optString("type", ""))
+                            .toLowerCase(Locale.US);
+                    String value = a.optString("value", "");
+                    if (value.isEmpty()) continue;
+                    if (type.contains("model")) out[0] = value;
+                    else if (type.contains("backdrop")) out[1] = value;
+                    else if (type.contains("symbol") || type.contains("pattern")) out[2] = value;
+                }
+            }
+            JSONObject props = meta.optJSONObject("properties");
+            if (props != null) {
+                if (out[0].isEmpty()) out[0] = props.optString("model", "");
+                if (out[1].isEmpty()) out[1] = props.optString("backdrop", "");
+                if (out[2].isEmpty()) out[2] = props.optString("symbol", "");
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static long parseLong(String s, long fallback) {
+        try {
+            if (s != null && s.startsWith("FF") && s.length() == 8) {
+                return Long.parseLong(s, 16);
+            }
+            return Long.parseLong(s);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public static TL_stars.TL_starGiftUnique collectibleBySlug(String slug) {
+        for (TL_stars.StarGift gift : buildGifts()) {
+            if (gift instanceof TL_stars.TL_starGiftUnique
+                    && gift.slug != null && gift.slug.equalsIgnoreCase(slug)) {
+                return (TL_stars.TL_starGiftUnique) gift;
+            }
+        }
+        return null;
+    }
+
     public static String giftSlugForId(long giftId) {
         for (String[] row : HokaStars.LOCAL_CATALOG) {
             if (row[0].equals(String.valueOf(giftId))) return row[0];
@@ -54,10 +254,10 @@ public class HokaGiftCatalog {
 
     public static TLRPC.Document stickerForSlug(String slug) {
         for (String[] row : HokaStars.LOCAL_CATALOG) {
-            if (row[0].equals(slug)) {
-                long id = 0;
+            if (row[0].equalsIgnoreCase(slug)) {
+                long id;
                 try { id = Long.parseLong(row[0]); }
-                catch (Exception ignored) { id = 900000000000000000L + (row[0].hashCode() & 0x3fffffffL); }
+                catch (Exception ignored) { id = derivedId(row[0]); }
                 return HokaStickers.giftDocument(row[3], row[2], id);
             }
         }
