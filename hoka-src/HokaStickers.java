@@ -441,6 +441,59 @@ public class HokaStickers {
         return set;
     }
 
+
+    private static final java.util.Map<String, TLRPC.Document> GIFT_DOCS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Original Telegram star-gift animation (.tgs) bundled in assets/hoka_gifts. */
+    public static TLRPC.Document giftDocument(String asset, String alt, long giftId) {
+        TLRPC.Document cached = GIFT_DOCS.get(asset);
+        if (cached != null) return cached;
+        try {
+            Context ctx = ApplicationLoader.applicationContext;
+            if (ctx == null) return null;
+            File dir = new File(ctx.getCacheDir(), "hoka_gifts");
+            if (!dir.exists()) dir.mkdirs();
+            File file = new File(dir, asset);
+            if (!file.exists() || file.length() == 0) {
+                try (InputStream in = ctx.getAssets().open("hoka_gifts/" + asset);
+                     FileOutputStream out = new FileOutputStream(file)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            TLRPC.TL_document doc = new TLRPC.TL_document();
+            doc.id = giftId;
+            doc.access_hash = giftId;
+            doc.file_reference = new byte[0];
+            doc.date = (int) (System.currentTimeMillis() / 1000);
+            doc.mime_type = "application/x-tgsticker";
+            doc.size = file.length();
+            doc.dc_id = 0;
+            doc.localPath = file.getAbsolutePath();
+            TLRPC.TL_documentAttributeSticker sticker =
+                    new TLRPC.TL_documentAttributeSticker();
+            sticker.alt = alt;
+            doc.attributes.add(sticker);
+            TLRPC.TL_documentAttributeImageSize img =
+                    new TLRPC.TL_documentAttributeImageSize();
+            img.w = 512; img.h = 512;
+            doc.attributes.add(img);
+            TLRPC.TL_documentAttributeFilename fn =
+                    new TLRPC.TL_documentAttributeFilename();
+            fn.file_name = asset;
+            doc.attributes.add(fn);
+            copyToAttach(doc, file);
+            GIFT_DOCS.put(asset, doc);
+            BY_ID.put(doc.id, doc);
+            return doc;
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka gift document failed " + asset, e);
+            return null;
+        }
+    }
+
     public static ArrayList<TLRPC.Document> documents() {
         ArrayList<TLRPC.Document> out = new ArrayList<>();
         if (cachedSets != null) {
