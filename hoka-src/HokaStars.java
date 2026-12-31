@@ -178,6 +178,48 @@ public class HokaStars {
         }
     }
 
+    /**
+     * Buy a collectible on Ava's server: stars move buyer -> owner (Ava)
+     * and the gift lands in the buyer's profile. Falls back to the plain
+     * gift-send RPC if the buy RPC is not applied on the server yet, so
+     * the original buy button never dead-ends.
+     */
+    public static void buyCollectible(String slug, String receiverUuid, Done done) {
+        String dbId = HokaGiftCatalog.dbIdForSlug(slug);
+        withSession(done, session -> HokaApi.rpc(session, "hoka_buy_collectible",
+                args("p_gift", dbId, "p_receiver", receiverUuid), (out, err) -> {
+                    if (out != null) {
+                        if (out.has("balance")) balance = out.optLong("balance", balance);
+                        refreshState(null);
+                        if (done != null) AndroidUtilities.runOnUIThread(
+                                () -> done.run(true, "تم شراء الهدية ⭐"));
+                    } else if (err != null && (err.contains("404") || err.contains("PGRST202")
+                            || err.contains("Could not find the function"))) {
+                        sendGift(receiverUuid, dbId, null, false, done);
+                    } else {
+                        String msg = friendlyError(err);
+                        if (done != null) AndroidUtilities.runOnUIThread(
+                                () -> done.run(false, msg));
+                    }
+                }));
+    }
+
+    /**
+     * Transfer an owned collectible to another user on Ava's server.
+     * Ava herself can always grant via the admin RPC; other owners use
+     * the transfer RPC (falls back to an honest message if not applied).
+     */
+    public static void transferGift(String slug, String receiverUuid, Done done) {
+        String dbId = HokaGiftCatalog.dbIdForSlug(slug);
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx != null && isAdminAccount(ctx)) {
+            adminGrantGift(receiverUuid, dbId, done);
+            return;
+        }
+        rpcDone("hoka_transfer_gift", args("p_gift", dbId, "p_receiver", receiverUuid),
+                done, "تم نقل الهدية 🎁");
+    }
+
     public static void openGift(String giftRowId, Done done) {
         rpcDone("hoka_open_gift", args("p_gift_row", giftRowId), done, "تم فتح الهدية 🎁");
     }
