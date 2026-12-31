@@ -111,8 +111,8 @@ public final class HokaApi {
         URL url = new URL(HokaConfig.SUPABASE_URL + pathAndQuery);
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setRequestMethod(method);
-        c.setConnectTimeout(20000);
-        c.setReadTimeout(30000);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
         c.setRequestProperty("apikey", HokaConfig.SUPABASE_ANON_KEY);
         c.setRequestProperty("Authorization", "Bearer " + (bearer != null ? bearer : HokaConfig.SUPABASE_ANON_KEY));
         c.setRequestProperty("Accept", "application/json");
@@ -218,6 +218,44 @@ public final class HokaApi {
             } catch (Exception e) {
                 cb.onResult(null, String.valueOf(e.getMessage()));
             }
+        });
+    }
+
+    /**
+     * Return a session whose access token is valid for at least 5 more
+     * minutes, refreshing (and persisting) it first when needed. v7 never
+     * refreshed during polling, so ~1h after login every sync failed with
+     * 401 forever and the app looked permanently disconnected.
+     */
+    public static void ensureFreshSession(Context ctx, Callback<Session> cb) {
+        Session s = loadSession(ctx);
+        if (s == null || s.userId == null) { cb.onResult(null, "no session"); return; }
+        if (s.expiresAtMs > System.currentTimeMillis() + 5 * 60_000L) {
+            cb.onResult(s, null); return;
+        }
+        if (s.refreshToken == null || s.refreshToken.isEmpty()) {
+            cb.onResult(null, "session expired, no refresh token"); return;
+        }
+        refresh(s, (ns, err) -> {
+            if (ns != null) {
+                if (ns.userId == null) ns.userId = s.userId;
+                if (ns.email == null) ns.email = s.email;
+                saveSession(ctx, ns);
+                Log.d(TAG, "Hoka session refreshed before sync");
+                cb.onResult(ns, null);
+            } else {
+                Log.w(TAG, "Hoka session refresh failed: " + err);
+                cb.onResult(null, err);
+            }
+        });
+    }
+
+    /** Best-effort server sign-out; local session is cleared by caller. */
+    public static void signOut(Session s) {
+        if (s == null) return;
+        IO.execute(() -> {
+            try { http("POST", "/auth/v1/logout", s.accessToken, new JSONObject(), false); }
+            catch (Exception ignored) {}
         });
     }
 
