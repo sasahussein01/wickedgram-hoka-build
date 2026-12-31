@@ -320,3 +320,12 @@ jobs:
           set +e
           J=TMessagesProj/src/main/java
           sed -n '540,700p' $J/org/telegram/ui/ActionBar/Theme.java
+
+      - name: Round 20 getColor and applyTheme asset load
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          grep -n "public static int getColor\|getThemeFileValues\|isDefaultTheme\|DEFALT_THEME_ACCENT_ID" $J/org/telegram/ui/ActionBar/Theme.java | head -30
+          awk '/public static int getColor\(int key\)/,/^    }/' $J/org/telegram/ui/ActionBar/Theme.java | head -60
+          sed -n '4180,4250p' $J/org/telegram/ui/ActionBar/Theme.java
