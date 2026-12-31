@@ -1,0 +1,49 @@
+name: Inspect upstream Wickedgram tree (read-only grep)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Clone Wickedgram_mobile (no submodules needed for source grep)
+        run: |
+          git clone --depth 1 https://github.com/W1ckeddamn/Wickedgram_mobile.git app
+          cd app && git rev-parse HEAD && ls
+      - name: Grep key surfaces
+        working-directory: app
+        run: |
+          set +e
+          J=TMessagesProj/src/main/java
+          echo "=== connection state ==="
+          grep -rn "ConnectionState\|getConnectionState\|connectionStateDidChange" $J/org/telegram/tgnet/ConnectionsManager.java $J/org/telegram/messenger/NotificationCenter.java | head -40
+          grep -rn "connecting\|Updating" $J/org/telegram/ui/DialogsActivity.java | head -20
+          echo "=== Theme keys sample ==="
+          grep -oE "key_[A-Za-z0-9_]+" $J/org/telegram/ui/ActionBar/Theme.java | sort -u | head -250
+          echo "=== Theme structure ==="
+          grep -n "currentColors\|colorsMap\|applyTheme\|setCurrentTheme\|initColors\|isDark\|defaultColors\|ThemeInfo\|createTheme" $J/org/telegram/ui/ActionBar/Theme.java | head -60
+          ls TMessagesProj/src/main/assets/ | head -40
+          echo "=== MediaDataController stickers ==="
+          grep -n "Sticker\|sticker" $J/org/telegram/messenger/MediaDataController.java | head -80
+          echo "=== EmojiView sticker send ==="
+          grep -rn "sendSticker\|onStickerSelected\|StickerSet" $J/org/telegram/ui/Components/EmojiView.java $J/org/telegram/ui/ChatActivity.java 2>/dev/null | head -60
+          echo "=== SendMessagesHelper sticker/document ==="
+          grep -n "sticker\|Sticker" $J/org/telegram/messenger/SendMessagesHelper.java | head -40
+          echo "=== SettingsActivity ==="
+          ls $J/org/telegram/ui/ | grep -iE "settings|profile|userinfo|privacy|session|theme|sticker|premium|logout|voip|call" | head -60
+          grep -n "fillItems\|SettingCell.Factory\|updateRows\|presentFragment" $J/org/telegram/ui/SettingsActivity.java | head -80
+          echo "=== UserInfoActivity ==="
+          grep -n "fillItems\|processDone\|BUTTON_\|INFO_" $J/org/telegram/ui/UserInfoActivity.java 2>/dev/null | head -80
+          echo "=== performLogout / VoIP / search / contacts ==="
+          grep -rn "void performLogout" $J/org/telegram/messenger/MessagesController.java
+          grep -rn "public static.*startCall" $J/org/telegram/ui/Components/voip/VoIPHelper.java 2>/dev/null | head
+          find $J -name "VoIPHelper.java" -o -name "SearchAdapterHelper.java" -o -name "ContactsController.java" | head
+          grep -rn "queryServerSearch\|allowGlobalResults" $J/org/telegram/ui/Adapters/SearchAdapterHelper.java 2>/dev/null | head
+          grep -n "forceImportContacts\|performSyncPhoneBook\|syncContacts" $J/org/telegram/messenger/ContactsController.java | head -20
+          echo "=== LaunchActivity presentFragment ==="
+          grep -n "presentFragment" $J/org/telegram/ui/LaunchActivity.java | head -20
+          grep -rn "boolean presentFragment" $J/org/telegram/ui/ActionBar/BaseFragment.java $J/org/telegram/ui/ActionBar/ActionBarLayout.java 2>/dev/null | head
+          echo "=== fragment class names present ==="
+          ls $J/org/telegram/ui/*.java | xargs -n1 basename | grep -iE "privacy|session|premium|wallet|stars|gift|folder|filter|passport|twostep|username|blocked|wallpaper|language|notification|data|proxy|call" | head -60
