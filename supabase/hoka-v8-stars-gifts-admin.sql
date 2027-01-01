@@ -133,11 +133,67 @@ alter table public.system_announcements add column if not exists body text not n
 alter table public.system_announcements add column if not exists is_anonymous boolean not null default false;
 alter table public.system_announcements add column if not exists created_at timestamptz not null default now();
 
+
+-- ---------- legacy drift: id + legacy columns on every table ----------
+-- Older deployments may have these tables (or a legacy public.gifts)
+-- with a different column set; add everything used anywhere below.
+do $$
+begin
+  if to_regclass('public.gifts') is not null then
+    execute 'alter table public.gifts add column if not exists name text';
+    execute 'alter table public.gifts add column if not exists name_ar text';
+    execute 'alter table public.gifts add column if not exists title_ar text';
+    execute 'alter table public.gifts add column if not exists emoji text';
+    execute 'alter table public.gifts add column if not exists emoji_alt text';
+    execute 'alter table public.gifts add column if not exists price bigint';
+    execute 'alter table public.gifts add column if not exists price_stars bigint';
+    execute 'alter table public.gifts add column if not exists asset_name text';
+    execute 'alter table public.gifts add column if not exists sort int';
+    execute 'alter table public.gifts add column if not exists active boolean';
+    execute 'alter table public.gifts add column if not exists animated boolean';
+    execute 'alter table public.gifts add column if not exists created_at timestamptz default now()';
+  end if;
+  if to_regclass('public.announcements') is not null then
+    execute 'alter table public.announcements add column if not exists sender_id uuid';
+    execute 'alter table public.announcements add column if not exists receiver_id uuid';
+    execute 'alter table public.announcements add column if not exists body text';
+    execute 'alter table public.announcements add column if not exists title text';
+    execute 'alter table public.announcements add column if not exists is_anonymous boolean default false';
+    execute 'alter table public.announcements add column if not exists created_at timestamptz default now()';
+  end if;
+  if to_regclass('public.direct_messages') is not null then
+    execute 'alter table public.direct_messages add column if not exists sender_id uuid';
+    execute 'alter table public.direct_messages add column if not exists receiver_id uuid';
+    execute 'alter table public.direct_messages add column if not exists body text';
+    execute 'alter table public.direct_messages add column if not exists created_at timestamptz default now()';
+  end if;
+  if to_regclass('public.group_messages') is not null then
+    execute 'alter table public.group_messages add column if not exists sender_id uuid';
+    execute 'alter table public.group_messages add column if not exists group_id uuid';
+    execute 'alter table public.group_messages add column if not exists body text';
+    execute 'alter table public.group_messages add column if not exists created_at timestamptz default now()';
+  end if;
+end $$;
+alter table public.gift_catalog add column if not exists id text;
+alter table public.gift_catalog add column if not exists name text;
+alter table public.gift_catalog add column if not exists emoji text;
+alter table public.gift_catalog add column if not exists price bigint;
+alter table public.star_ledger add column if not exists id uuid default gen_random_uuid();
+alter table public.user_gifts add column if not exists id uuid default gen_random_uuid();
+alter table public.star_reactions add column if not exists id uuid default gen_random_uuid();
+alter table public.admin_audit add column if not exists id uuid default gen_random_uuid();
+alter table public.system_announcements add column if not exists id uuid default gen_random_uuid();
+alter table public.system_announcements add column if not exists title text;
+create unique index if not exists gift_catalog_id_uidx on public.gift_catalog(id);
+update public.gift_catalog set name = title_ar where (name is null or name = '') and title_ar is not null and title_ar <> '';
+update public.gift_catalog set emoji = emoji_alt where (emoji is null or emoji = '') and emoji_alt is not null and emoji_alt <> '';
+update public.gift_catalog set price = price_stars where price is null and price_stars is not null;
+
 create index if not exists star_ledger_user_idx on public.star_ledger(user_id, created_at desc);
 create index if not exists user_gifts_receiver_idx on public.user_gifts(receiver_id, created_at desc);
 
 -- ---------- gift catalog seed (assets bundled in the APK) ----------
-insert into public.gift_catalog (id, title_ar, name_ar, emoji_alt, asset_name, price_stars, sort) values
+insert into public.gift_catalog (id, title_ar, name_ar, name, emoji_alt, emoji, asset_name, price_stars, price, sort) select v.id, v.title_ar, v.name_ar, v.title_ar, v.emoji_alt, v.emoji_alt, v.asset_name, v.price_stars, v.price_stars, v.sort from (values
   ('5170145012310081615', 'قلب الحب', 'قلب الحب', '💝', 'gift_5170145012310081615.tgs', 15, 1),
   ('5170250947678437525', 'صندوق هدايا', 'صندوق هدايا', '🎁', 'gift_5170250947678437525.tgs', 25, 2),
   ('5168103777563050263', 'وردة حمراء', 'وردة حمراء', '🌹', 'gift_5168103777563050263.tgs', 25, 3),
