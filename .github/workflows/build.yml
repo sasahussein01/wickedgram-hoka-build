@@ -73,6 +73,13 @@ jobs:
             ls -la "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.tgs"
             head -c 600 "TMessagesProj/src/main/assets/hoka_gifts/gift_${slug}.json" || true; echo
           done
+          # All 126 collectible collections: original Fragment .tgs files
+          # bundled in the repo zip (fetched from nft.fragment.com).
+          if [ -f ../hoka-assets/hoka-gifts-collectibles.zip ]; then unzip -q -o ../hoka-assets/hoka-gifts-collectibles.zip -d TMessagesProj/src/main/assets/hoka_gifts/; fi
+          ls TMessagesProj/src/main/assets/hoka_gifts/ | wc -l
+          mkdir -p TMessagesProj/src/main/assets/hoka_gifs
+          if [ -f ../hoka-assets/hoka-gifs.zip ]; then unzip -q -o ../hoka-assets/hoka-gifs.zip -d TMessagesProj/src/main/assets/hoka_gifs/; fi
+          ls TMessagesProj/src/main/assets/hoka_gifs/ | wc -l
           mkdir -p TMessagesProj/src/main/assets/hoka_emoji
           if [ -f ../hoka-assets/hoka-emoji-bundled.zip ]; then unzip -q -o ../hoka-assets/hoka-emoji-bundled.zip -d /tmp/hoka-emoji-zip && cp -r /tmp/hoka-emoji-zip/emoji/. TMessagesProj/src/main/assets/hoka_emoji/; fi
           ls TMessagesProj/src/main/assets/hoka_emoji/
