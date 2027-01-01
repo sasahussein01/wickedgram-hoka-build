@@ -47,7 +47,14 @@ import java.util.concurrent.ConcurrentHashMap;
  * MTProto stays disabled; no Telegram server is contacted.
  */
 public final class HokaBridge {
-    private static final String PREFS = "hoka_bridge";
+    private static String reactionsPrefs() {
+        int acc = UserConfig.selectedAccount;
+        return acc == 0 ? "hoka_reactions" : "hoka_reactions_" + acc;
+    }
+    private static String prefsName() {
+        int acc = UserConfig.selectedAccount;
+        return acc == 0 ? "hoka_bridge" : "hoka_bridge_" + acc;
+    }
     private static final Map<Long, String> PEER_UUID = new ConcurrentHashMap<>();
     private static final Map<Integer, String> MESSAGE_UUID = new ConcurrentHashMap<>();
     private static final Map<Long, String> GROUP_UUID = new ConcurrentHashMap<>();
@@ -78,7 +85,7 @@ public final class HokaBridge {
         Log.d(HokaApi.TAG, "Hoka connection state -> " + state);
         AndroidUtilities.runOnUIThread(() -> {
             try {
-                NotificationCenter.getInstance(0)
+                NotificationCenter.getInstance(UserConfig.selectedAccount)
                         .postNotificationName(NotificationCenter.didUpdateConnectionState);
             } catch (Exception ignored) {}
         });
@@ -112,7 +119,7 @@ public final class HokaBridge {
 
     private static void rememberPeer(Context ctx, long telegramId, String uuid) {
         PEER_UUID.put(telegramId, uuid);
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit()
                 .putString("peer_" + telegramId, uuid).apply();
     }
 
@@ -122,14 +129,14 @@ public final class HokaBridge {
 
     private static void rememberGroup(Context ctx, long chatId, String uuid) {
         GROUP_UUID.put(chatId, uuid);
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit()
                 .putString("group_" + chatId, uuid).apply();
     }
 
     private static String groupUuid(Context ctx, long chatId) {
         String uuid = GROUP_UUID.get(chatId);
         if (uuid == null && ctx != null) {
-            uuid = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            uuid = ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
                     .getString("group_" + chatId, null);
             if (uuid != null) GROUP_UUID.put(chatId, uuid);
         }
@@ -138,14 +145,14 @@ public final class HokaBridge {
 
     private static void rememberMessage(Context ctx, int telegramId, String uuid) {
         MESSAGE_UUID.put(telegramId, uuid);
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit()
                 .putString("msg_" + telegramId, uuid).apply();
     }
 
     private static String messageUuid(Context ctx, int telegramId) {
         String uuid = MESSAGE_UUID.get(telegramId);
         if (uuid == null && ctx != null) {
-            uuid = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            uuid = ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
                     .getString("msg_" + telegramId, null);
             if (uuid != null) MESSAGE_UUID.put(telegramId, uuid);
         }
@@ -155,7 +162,7 @@ public final class HokaBridge {
     private static String peerUuid(Context ctx, long telegramId) {
         String uuid = PEER_UUID.get(telegramId);
         if (uuid == null && ctx != null) {
-            uuid = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            uuid = ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
                     .getString("peer_" + telegramId, null);
             if (uuid != null) PEER_UUID.put(telegramId, uuid);
         }
@@ -172,13 +179,13 @@ public final class HokaBridge {
         if (session == null || session.userId == null) return;
         String name = displayName;
         if (name == null || name.isEmpty()) {
-            name = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            name = ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
                     .getString("self_name", null);
         }
         if (name == null || name.isEmpty()) {
             name = session.email != null ? session.email.split("@")[0] : "Hoka";
         }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit()
                 .putString("self_name", name).apply();
         TLRPC.TL_user self = new TLRPC.TL_user();
         self.id = userIdFor(session.userId);
@@ -189,14 +196,14 @@ public final class HokaBridge {
         self.phone = "";
         self.status = new TLRPC.TL_userStatusOnline();
         rememberPeer(ctx, self.id, session.userId);
-        UserConfig config = UserConfig.getInstance(0);
+        UserConfig config = UserConfig.getInstance(UserConfig.selectedAccount);
         TLRPC.User current = config.getCurrentUser();
         if (current == null || current.id != self.id) {
             config.setCurrentUser(self);
             config.saveConfig(false);
             Log.d(HokaApi.TAG, "Original Telegram UI activated for Hoka user " + self.id);
         }
-        MessagesController.getInstance(0).putUser(self, true);
+        MessagesController.getInstance(UserConfig.selectedAccount).putUser(self, true);
     }
 
     /** Restart into LaunchActivity so the original dialogs page is the root. */
@@ -353,13 +360,13 @@ public final class HokaBridge {
                 if (self) activateTelegramUser(ctx, session, user.first_name);
             }
             if (!users.isEmpty()) {
-                MessagesStorage.getInstance(0).putUsersAndChats(users, new ArrayList<>(), true, true);
-                MessagesController.getInstance(0).putUsers(users, false);
+                MessagesStorage.getInstance(UserConfig.selectedAccount).putUsersAndChats(users, new ArrayList<>(), true, true);
+                MessagesController.getInstance(UserConfig.selectedAccount).putUsers(users, false);
                 // Original Contacts tab / new-message search: every real
                 // Hoka profile is a contact in the original UI.
                 try {
                     org.telegram.messenger.ContactsController contacts =
-                            org.telegram.messenger.ContactsController.getInstance(0);
+                            org.telegram.messenger.ContactsController.getInstance(UserConfig.selectedAccount);
                     for (TLRPC.User u : users) {
                         if (u.self) continue;
                         TLRPC.TL_contact contact = new TLRPC.TL_contact();
@@ -367,7 +374,7 @@ public final class HokaBridge {
                         contact.mutual = true;
                         contacts.contactsDict.put(u.id, contact);
                     }
-                    NotificationCenter.getInstance(0)
+                    NotificationCenter.getInstance(UserConfig.selectedAccount)
                             .postNotificationName(NotificationCenter.contactsDidLoad);
                 } catch (Exception e) {
                     Log.w(HokaApi.TAG, "contacts seeding failed", e);
@@ -434,16 +441,16 @@ public final class HokaBridge {
                         .add(new MessageObject(0, msg, false, false));
             }
             if (!rows.isEmpty()) {
-                MessagesStorage.getInstance(0).putMessages(rows, false, true, false, 0, 0, 0);
+                MessagesStorage.getInstance(UserConfig.selectedAccount).putMessages(rows, false, true, false, 0, 0, 0);
                 for (Map.Entry<Long, ArrayList<MessageObject>> e : byDialog.entrySet()) {
-                    MessagesController.getInstance(0)
+                    MessagesController.getInstance(UserConfig.selectedAccount)
                             .updateInterfaceWithMessages(e.getKey(), e.getValue(), 0);
                 }
             }
             firstSyncDone = true;
             // Reload the original dialogs list from the seeded local storage.
-            MessagesController.getInstance(0).loadDialogs(0, 0, 100, true);
-            NotificationCenter.getInstance(0)
+            MessagesController.getInstance(UserConfig.selectedAccount).loadDialogs(0, 0, 100, true);
+            NotificationCenter.getInstance(UserConfig.selectedAccount)
                     .postNotificationName(NotificationCenter.dialogsNeedReload);
             Log.d(HokaApi.TAG, "Hoka sync applied: " + users.size() + " profiles, "
                     + rows.size() + " messages into original Telegram storage");
@@ -519,11 +526,11 @@ public final class HokaBridge {
         msg.from_id = from;
         ArrayList<TLRPC.Message> rows = new ArrayList<>();
         rows.add(msg);
-        MessagesStorage.getInstance(0).putMessages(rows, false, true, false, 0, 0, 0);
+        MessagesStorage.getInstance(UserConfig.selectedAccount).putMessages(rows, false, true, false, 0, 0, 0);
         ArrayList<MessageObject> objects = new ArrayList<>();
         objects.add(new MessageObject(0, msg, false, false));
-        MessagesController.getInstance(0).updateInterfaceWithMessages(peer, objects, 0);
-        NotificationCenter.getInstance(0)
+        MessagesController.getInstance(UserConfig.selectedAccount).updateInterfaceWithMessages(peer, objects, 0);
+        NotificationCenter.getInstance(UserConfig.selectedAccount)
                 .postNotificationName(NotificationCenter.dialogsNeedReload);
         if (isGroup) {
             HokaApi.sendGroupMessage(session, peerUuid, text, clientId, replyUuid, (row, err) ->
@@ -561,10 +568,10 @@ public final class HokaBridge {
         messageObject.messageOwner.edit_date = (int) (System.currentTimeMillis() / 1000);
         ArrayList<TLRPC.Message> rows = new ArrayList<>();
         rows.add(messageObject.messageOwner);
-        MessagesStorage.getInstance(0).putMessages(rows, false, true, false, 0, 0, 0);
+        MessagesStorage.getInstance(UserConfig.selectedAccount).putMessages(rows, false, true, false, 0, 0, 0);
         ArrayList<MessageObject> objects = new ArrayList<>();
         objects.add(messageObject);
-        MessagesController.getInstance(0).updateInterfaceWithMessages(
+        MessagesController.getInstance(UserConfig.selectedAccount).updateInterfaceWithMessages(
                 messageObject.getDialogId(), objects, 0);
         if (session == null || uuid == null) {
             Log.w(HokaApi.TAG, "Hoka edit local only: session/uuid missing");
@@ -684,8 +691,8 @@ public final class HokaBridge {
                 rememberGroup(ctx, chat.id, gid);
             }
             if (!chats.isEmpty()) {
-                MessagesStorage.getInstance(0).putUsersAndChats(new ArrayList<>(), chats, true, true);
-                MessagesController.getInstance(0).putChats(chats, false);
+                MessagesStorage.getInstance(UserConfig.selectedAccount).putUsersAndChats(new ArrayList<>(), chats, true, true);
+                MessagesController.getInstance(UserConfig.selectedAccount).putChats(chats, false);
             }
             ArrayList<TLRPC.Message> rows = new ArrayList<>();
             Map<Long, ArrayList<MessageObject>> byDialog = new HashMap<>();
@@ -729,15 +736,15 @@ public final class HokaBridge {
                         .add(new MessageObject(0, msg, false, false));
             }
             if (!rows.isEmpty()) {
-                MessagesStorage.getInstance(0).putMessages(rows, false, true, false, 0, 0, 0);
+                MessagesStorage.getInstance(UserConfig.selectedAccount).putMessages(rows, false, true, false, 0, 0, 0);
                 for (Map.Entry<Long, ArrayList<MessageObject>> e : byDialog.entrySet()) {
-                    MessagesController.getInstance(0)
+                    MessagesController.getInstance(UserConfig.selectedAccount)
                             .updateInterfaceWithMessages(e.getKey(), e.getValue(), 0);
                 }
             }
             if (!chats.isEmpty() || !rows.isEmpty()) {
-                MessagesController.getInstance(0).loadDialogs(0, 0, 100, true);
-                NotificationCenter.getInstance(0)
+                MessagesController.getInstance(UserConfig.selectedAccount).loadDialogs(0, 0, 100, true);
+                NotificationCenter.getInstance(UserConfig.selectedAccount)
                         .postNotificationName(NotificationCenter.dialogsNeedReload);
                 Log.d(HokaApi.TAG, "Hoka group sync applied: " + chats.size()
                         + " groups, " + rows.size() + " group messages");
@@ -766,7 +773,7 @@ public final class HokaBridge {
                     if (group == null) {
                         Toast.makeText(ctx, "فشل إنشاء المجموعة على خادم Hoka: " + err,
                                 Toast.LENGTH_LONG).show();
-                        NotificationCenter.getInstance(0)
+                        NotificationCenter.getInstance(UserConfig.selectedAccount)
                                 .postNotificationName(NotificationCenter.chatDidFailCreate);
                         return;
                     }
@@ -781,10 +788,10 @@ public final class HokaBridge {
                     chat.photo = new TLRPC.TL_chatPhotoEmpty();
                     ArrayList<TLRPC.Chat> chats = new ArrayList<>();
                     chats.add(chat);
-                    MessagesStorage.getInstance(0).putUsersAndChats(new ArrayList<>(), chats, true, true);
-                    MessagesController.getInstance(0).putChats(chats, false);
+                    MessagesStorage.getInstance(UserConfig.selectedAccount).putUsersAndChats(new ArrayList<>(), chats, true, true);
+                    MessagesController.getInstance(UserConfig.selectedAccount).putChats(chats, false);
                     Log.d(HokaApi.TAG, "Hoka group created on Supabase: " + title);
-                    NotificationCenter.getInstance(0)
+                    NotificationCenter.getInstance(UserConfig.selectedAccount)
                             .postNotificationName(NotificationCenter.chatDidCreated, chatId);
                     syncNow(ctx);
                 }));
@@ -1061,7 +1068,7 @@ public final class HokaBridge {
                 String path = document.localPath;
                 java.io.File file = path != null ? new java.io.File(path) : null;
                 if (file == null || !file.exists()) {
-                    file = org.telegram.messenger.FileLoader.getInstance(0)
+                    file = org.telegram.messenger.FileLoader.getInstance(UserConfig.selectedAccount)
                             .getPathToAttach(document);
                 }
                 if (file == null || !file.exists()) {
@@ -1115,13 +1122,13 @@ public final class HokaBridge {
                         AndroidUtilities.runOnUIThread(() -> {
                             if (Boolean.TRUE.equals(ok)) {
                                 try {
-                                    TLRPC.User me = UserConfig.getInstance(0).getCurrentUser();
+                                    TLRPC.User me = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
                                     if (me != null) {
                                         me.first_name = firstName;
                                         me.last_name = lastName;
-                                        MessagesController.getInstance(0).putUser(me, true);
+                                        MessagesController.getInstance(UserConfig.selectedAccount).putUser(me, true);
                                     }
-                                    NotificationCenter.getInstance(0).postNotificationName(
+                                    NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationName(
                                             NotificationCenter.updateInterfaces);
                                 } catch (Exception ignored) {}
                                 Toast.makeText(ctx, "تم حفظ الملف الشخصي على خادم Hoka",
@@ -1181,7 +1188,7 @@ public final class HokaBridge {
                     java.io.File file = doc.localPath != null
                             ? new java.io.File(doc.localPath) : null;
                     if (file == null || !file.exists()) {
-                        file = org.telegram.messenger.FileLoader.getInstance(0)
+                        file = org.telegram.messenger.FileLoader.getInstance(UserConfig.selectedAccount)
                                 .getPathToAttach(doc);
                     }
                     if (file == null || !file.exists()) continue;
@@ -1228,7 +1235,7 @@ public final class HokaBridge {
                 java.io.File file = document.localPath != null
                         ? new java.io.File(document.localPath) : null;
                 if (file == null || !file.exists()) {
-                    file = org.telegram.messenger.FileLoader.getInstance(0)
+                    file = org.telegram.messenger.FileLoader.getInstance(UserConfig.selectedAccount)
                             .getPathToAttach(document);
                 }
                 if (file == null || !file.exists()) {
@@ -1298,7 +1305,7 @@ public final class HokaBridge {
                 sb.append(e);
             }
         }
-        ctx.getSharedPreferences("hoka_reactions", Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(reactionsPrefs(), Context.MODE_PRIVATE).edit()
                 .putString(dialogId + ":" + mid, sb.toString()).apply();
         Log.d(HokaApi.TAG, "Hoka local reactions saved " + dialogId + ":" + mid
                 + " = " + sb);
@@ -1308,7 +1315,7 @@ public final class HokaBridge {
         Context ctx = ApplicationLoader.applicationContext;
         if (ctx == null || amount <= 0) return;
         SharedPreferences prefs =
-                ctx.getSharedPreferences("hoka_reactions", Context.MODE_PRIVATE);
+                ctx.getSharedPreferences(reactionsPrefs(), Context.MODE_PRIVATE);
         String key = "paid:" + dialogId + ":" + mid;
         long total = prefs.getLong(key, 0) + amount;
         prefs.edit().putLong(key, total).apply();
@@ -1319,7 +1326,7 @@ public final class HokaBridge {
         try {
             if (ctx == null || msg == null) return;
             SharedPreferences prefs =
-                    ctx.getSharedPreferences("hoka_reactions", Context.MODE_PRIVATE);
+                    ctx.getSharedPreferences(reactionsPrefs(), Context.MODE_PRIVATE);
             String saved = prefs.getString(msg.dialog_id + ":" + msg.id, "");
             long paid = prefs.getLong("paid:" + msg.dialog_id + ":" + msg.id, 0);
             if ((saved == null || saved.isEmpty()) && paid <= 0) return;
