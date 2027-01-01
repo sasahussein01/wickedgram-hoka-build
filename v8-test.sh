@@ -255,7 +255,8 @@ sleep 4
 dump_ui ui-07b-panel.xml
 tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*94/100))
 sleep 4
-for i in 1 2 3 4 5 6; do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*68/100)) 350; sleep 1; done
+adb exec-out screencap -p > evidence/07b0-emoji-panel-top.png
+for i in 1 2; do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*70/100)) 350; sleep 1; done
 adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
@@ -317,9 +318,9 @@ adb exec-out screencap -p > evidence/08-settings.png
 dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog)
-tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || true
+tap_text evidence/ui-08-settings.xml "الهدايا والنجوم ⭐" || adb shell input tap $((W*70/100)) $((H*75/100))
 sleep 6
-adb shell input swipe $((W*50/100)) $((H*92/100)) $((W*50/100)) $((H*45/100)) 500
+adb shell input swipe $((W*50/100)) $((H*80/100)) $((W*50/100)) $((H*45/100)) 500
 sleep 4
 adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
