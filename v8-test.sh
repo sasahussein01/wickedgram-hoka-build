@@ -239,15 +239,13 @@ for node in re.finditer(r'<node[^>]*>', xml):
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
         if b:
             x1, y1, x2, y2 = map(int, b.groups())
-            print((x1 + x2) // 2, (y1 + y2) // 2)
+            print(x2 - 60, (y1 + y2) // 2)
             break
 PYEOF
 )
 echo "send tap -> $SEND_XY"
-if true; then
-  SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
-  W=${SIZE%x*}; H=${SIZE#*x}
-  adb shell input tap $((W*92/100)) $((H*94/100))
+if [ -n "$SEND_XY" ]; then
+  adb shell input tap $SEND_XY
 elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
@@ -306,6 +304,7 @@ if [ ! -f /tmp/clip.apk ]; then
   mkdir -p /tmp/clip/src/com/hoka/clip /tmp/clip/classes
   cat > /tmp/clip/AndroidManifest.xml <<'EOF'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hoka.clip">
+<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
 <application android:label="clip"><activity android:name=".MainActivity" android:exported="true"/></application></manifest>
 EOF
   cat > /tmp/clip/src/com/hoka/clip/MainActivity.java <<'EOF'
@@ -393,11 +392,15 @@ PYEOF
 echo "emoji input tap -> $EDIT_XY"
 [ -n "$EDIT_XY" ] && adb shell input tap $EDIT_XY
 sleep 3
-adb shell am start -n com.hoka.clip/.MainActivity --es text "هلا بيكم" || true
-sleep 2
-adb shell input tap $EDIT_XY; sleep 2
-sleep 1
-adb shell input keyevent 279; sleep 2; dump_ui ui-07c2-paste.xml; grep -q "هلا" evidence/ui-07c2-paste.xml && echo PASTE_OK || echo PASTE_MISSING
+adb shell "am start -n com.hoka.clip/.MainActivity --es text 'هلا بيكم'" || true
+sleep 3
+adb shell input keyevent 279; sleep 2; dump_ui ui-07c2-paste.xml
+if ! grep -q "هلا" evidence/ui-07c2-paste.xml; then
+  echo "paste retry after refocus"
+  adb shell input tap $EDIT_XY; sleep 2
+  adb shell input keyevent 279; sleep 2; dump_ui ui-07c2-paste.xml
+fi
+grep -q "هلا" evidence/ui-07c2-paste.xml && echo PASTE_OK || echo PASTE_MISSING
 sleep 3
 dump_ui ui-07c2-emoji-text-input.xml
 grep -o 'class="android.widget.EditText"[^>]*' evidence/ui-07c2-emoji-text-input.xml | head -2 || true
@@ -413,7 +416,7 @@ for node in re.finditer(r'<node[^>]*>', xml):
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
         if b:
             x1, y1, x2, y2 = map(int, b.groups())
-            print((x1 + x2) // 2, (y1 + y2) // 2)
+            print(x2 - 60, (y1 + y2) // 2)
             break
 PYEOF
 )
@@ -458,7 +461,7 @@ for dur in 650 500 800; do
 done
 sleep 3
 dump_ui ui-07e-reactions.xml
-shot evidence/07c2-emoji-text-input.png 07e-reactions-bar.png
+shot evidence/07e-reactions-bar.png
 cat evidence/ui-07e-reactions-texts.txt || true
 # Star is first in the original reactions bar (above the menu popup).
 STAR_XY=$(python3 - <<'PYEOF'
@@ -661,6 +664,7 @@ timeout 15 "$REAL_ADB" logcat -d > evidence/logcat-full.txt || true
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
+grep -q "EMOJI_TEXT_ON_SERVER_OK" evidence/server-verify.txt || { echo "EMOJI_TEXT_NOT_ON_SERVER"; exit 1; }
 if [ -s evidence/logcat-fatal.txt ]; then echo "FATAL_FOUND"; cat evidence/logcat-fatal.txt; exit 1; fi
 echo "ORIGINAL_PAGES_TEST_OK"
 echo "=== Hoka log lines ==="
