@@ -263,9 +263,7 @@ sleep 4
 shot evidence/07b0-emoji-panel-top.png
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
 shot evidence/07b1-emoji-categories.png
-adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
-adb shell input tap $((W*92/100)) $((H*65/100)); sleep 3
-for i in $(seq 1 6); do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*65/100)) 300; sleep 1; done
+for i in 1 2; do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*65/100)) 300; sleep 1; done
 shot evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
