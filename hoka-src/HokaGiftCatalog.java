@@ -82,6 +82,27 @@ public class HokaGiftCatalog {
 
     private static ArrayList<TL_stars.StarGift> cachedGifts;
 
+    public static boolean isCached() { return cachedGifts != null; }
+
+    /** Build the 142-gift catalog off the UI thread (ANR fix). */
+    public static void buildGiftsAsync(java.util.function.Consumer<ArrayList<TL_stars.StarGift>> done) {
+        if (cachedGifts != null) {
+            if (done != null) done.accept(new ArrayList<>(cachedGifts));
+            return;
+        }
+        new Thread(() -> {
+            ArrayList<TL_stars.StarGift> gifts = buildGifts();
+            if (done != null) {
+                org.telegram.messenger.AndroidUtilities.runOnUIThread(
+                        () -> done.accept(gifts));
+            }
+        }, "hoka-gifts").start();
+    }
+
+    public static void prewarm() {
+        if (cachedGifts == null) buildGiftsAsync(null);
+    }
+
     /** All 126 collectible collections from assets/hoka_gifts/collectibles.json
      *  (original Fragment .tgs per collection, bundled in the APK). */
     public static ArrayList<String[]> collectibleCollections() {
