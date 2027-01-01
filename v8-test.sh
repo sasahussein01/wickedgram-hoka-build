@@ -264,7 +264,7 @@ sleep 4
 shot evidence/07b0-emoji-panel-top.png
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
 shot evidence/07b1-emoji-categories.png
-for i in $(seq 1 14); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 300; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
+for i in $(seq 1 45); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 300; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
 shot evidence/07b-premium-emoji-panel.png
 cat evidence/ui-07b-emoji-panel-texts.txt || true
 # Tap a premium emoji cell in the grid (inserts into the original input).
@@ -298,7 +298,7 @@ dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
 # --- Star reaction: long-press message, reactions bar, star sheet ---
-adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*55/100)) 900
+adb shell input swipe $((W*70/100)) $((H*55/100)) $((W*70/100)) $((H*55/100)) 550
 sleep 3
 shot evidence/07e-reactions-bar.png
 dump_ui ui-07e-reactions.xml
@@ -329,8 +329,8 @@ cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog)
 tap_text evidence/ui-08-settings.xml "الهدايا والنجوم ⭐" || adb shell input tap $((W*70/100)) $((H*75/100))
 sleep 6
-adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*55/100)) 500; sleep 2
-adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*55/100)) 500
+adb shell input swipe $((W*50/100)) $((H*95/100)) $((W*50/100)) $((H*40/100)) 600; sleep 2
+adb shell input swipe $((W*50/100)) $((H*90/100)) $((W*50/100)) $((H*45/100)) 600
 sleep 4
 shot evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
