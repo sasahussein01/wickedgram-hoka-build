@@ -485,6 +485,17 @@ public final class HokaApi {
                 if (clientId != null) row.put("id", clientId);
                 if (replyToId != null) row.put("reply_to_id", replyToId);
                 Resp r = http("POST", "/rest/v1/group_messages", s.accessToken, row, true);
+                if (r.code != 200 && r.code != 201) {
+                    // v9 RLS fix (Ava 22:57): sender may lack a
+                    // group_members row (legacy/owner groups), so the
+                    // insert policy rejects. Self-join, then retry once.
+                    JSONObject m = new JSONObject()
+                            .put("group_id", groupId)
+                            .put("user_id", s.userId)
+                            .put("role", "member");
+                    http("POST", "/rest/v1/group_members", s.accessToken, m, false);
+                    r = http("POST", "/rest/v1/group_messages", s.accessToken, row, true);
+                }
                 if (r.code != 200 && r.code != 201) { cb.onResult(null, errorOf(r)); return; }
                 JSONArray arr = new JSONArray(r.body);
                 cb.onResult(arr.length() > 0 ? arr.getJSONObject(0) : new JSONObject(), null);
