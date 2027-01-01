@@ -26,21 +26,45 @@ adb shell settings put system system_locales ar-EG || true
 adb logcat -c
 
 shot() {
-  for i in 1 2 3; do
+  rm -f "$1"
+  for i in 1 2 3 4; do
+    adb shell rm -f /sdcard/shot.png >/dev/null 2>&1 || true
     adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
     adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
-    if [ -s "$1" ]; then return 0; fi
+    sz=$(stat -c%s "$1" 2>/dev/null || echo 0)
+    if [ "$sz" -gt 20000 ]; then echo "SHOT_OK $1 $sz"; return 0; fi
+    echo "SHOT_RETRY $1 attempt $i size $sz"
+    adb wait-for-device || true
     sleep 3
   done
+  echo "SHOT_FAIL $1" | tee -a evidence/shot-failures.txt
+  return 1
+}
+ensure_alive() {
+  pid=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')
+  echo "ensure_alive $1 pid=$pid"
+  if [ -z "$pid" ]; then
+    timeout 15 "$REAL_ADB" logcat -d > "evidence/logcat-dead-$1.txt" || true
+    launch_app; sleep 10
+  fi
 }
 launch_app() {
   adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
     -n "$PKG/org.telegram.ui.LaunchActivity"
 }
 dump_ui() {
-  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-  adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || echo "<hierarchy/>" > "evidence/$1"
+  for attempt in 1 2 3 4; do
+    adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
+    adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    rm -f "evidence/$1"
+    adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
+    sz=$(stat -c%s "evidence/$1" 2>/dev/null || echo 0)
+    if [ "$sz" -gt 500 ]; then break; fi
+    echo "DUMP_RETRY $1 attempt $attempt size $sz"
+    adb wait-for-device || true
+    sleep 3
+  done
+  [ -s "evidence/$1" ] || echo "<hierarchy/>" > "evidence/$1"
   # Dismiss emulator ANR dialogs (Pixel Launcher) that block the app.
   if grep -q "isn't responding" "evidence/$1" 2>/dev/null; then
     echo "ANR dialog detected, dismissing"
@@ -247,10 +271,15 @@ for i in 1 2 3; do
 done
 shot evidence/05-sticker-panel.png
 # Switch to stickers tab (bottom tab bar of the original panel).
-tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
-sleep 4
+for i in 1 2 3; do
+  tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
+  sleep 4
+  dump_ui ui-06-stickers.xml
+  if grep -q 'text="Stickers"[^>]*selected="true"' evidence/ui-06-stickers.xml; then echo "STICKERS_TAB_SELECTED"; break; fi
+  echo "stickers tab not selected yet ($i)"
+  cp evidence/ui-06-stickers.xml evidence/ui-05-stickers.xml
+done
 shot evidence/06-stickers-tab.png
-dump_ui ui-06-stickers.xml
 cat evidence/ui-06-stickers-texts.txt || true
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400
 sleep 2
@@ -265,11 +294,24 @@ sleep 2
 # --- Premium emoji panel (original EmojiView emoji tab) + send message ---
 dump_ui ui-07a-before-emoji.xml
 if grep -q 'text="Gmail"' evidence/ui-07a-before-emoji.xml; then launch_app; sleep 10; dump_ui ui-07a-before-emoji.xml; tap_text evidence/ui-07a-before-emoji.xml "مصطفى حسين" || true; sleep 5; fi
-adb shell input tap $((W*8/100)) $((H*94/100))
-sleep 4
+for i in 1 2 3 4; do
+  dump_ui ui-07b-panel.xml
+  if grep -q 'text="Stickers"' evidence/ui-07b-panel.xml; then echo "PANEL_OPEN"; break; fi
+  # Emoji button: left of input bar; y depends on keyboard/panel state.
+  if grep -q 'class="android.widget.EditText"' evidence/ui-07b-panel.xml; then
+    EY=$(python3 -c "import re; x=open('evidence/ui-07b-panel.xml').read(); m=re.findall(r'class=\"android.widget.EditText\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',x); print((int(m[-1][1])+int(m[-1][3]))//2 if m else 2256)")
+  else EY=$((H*94/100)); fi
+  echo "opening panel attempt $i emoji-btn y=$EY"
+  adb shell input tap $((W*8/100)) "$EY"
+  sleep 4
+done
 dump_ui ui-07b-panel.xml
-tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*94/100))
-sleep 4
+for i in 1 2 3; do
+  tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*945/1000))
+  sleep 3
+  dump_ui ui-07b-panel.xml
+  if grep -q 'text="الرموز التعبيرية"[^>]*selected="true"' evidence/ui-07b-panel.xml; then echo "EMOJI_TAB_SELECTED"; break; fi
+done
 shot evidence/07b0-emoji-panel-top.png
 # Premium packs are category tabs after the standard ones: swipe the tabs
 # strip (top of panel) to its end and tap the last pack tab.
@@ -289,8 +331,13 @@ adb shell input tap $((W*14/100)) $((H*72/100))
 sleep 3
 adb shell input tap $((W*30/100)) $((H*72/100))
 sleep 3
-shot evidence/07c-emoji-typed.png
 dump_ui ui-07c-emoji-typed.xml
+if ! grep -qE 'class="android.widget.EditText"[^>]*text="[^"]*[^ "][^"]*"' evidence/ui-07c-emoji-typed.xml && ! grep -qE 'text=" [^"]+"' evidence/ui-07c-emoji-typed.xml; then
+  echo "premium emoji not in input, tapping cells again"
+  adb shell input tap $((W*20/100)) $((H*72/100)); sleep 3
+  dump_ui ui-07c-emoji-typed.xml
+fi
+shot evidence/07c-emoji-typed.png
 # Send the premium-emoji message.
 SEND_XY=$(python3 - <<'PYEOF'
 import re
@@ -315,16 +362,33 @@ dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
 # --- Star reaction: long-press a real message bubble, reactions, star sheet ---
-adb shell input swipe $((W*65/100)) $((H*73/100)) $((W*65/100)) $((H*73/100)) 1200
-sleep 4
+for dur in 650 500 800; do
+  adb shell input swipe $((W*65/100)) $((H*73/100)) $((W*65/100)) $((H*73/100)) $dur
+  sleep 4
+  dump_ui ui-07e-reactions.xml
+  if grep -q "Selected" evidence/ui-07e-reactions.xml; then
+    echo "selection mode instead of reactions (dur $dur), backing out"
+    adb shell input keyevent 4; sleep 2; continue
+  fi
+  break
+done
 shot evidence/07e-reactions-bar.png
-dump_ui ui-07e-reactions.xml
 cat evidence/ui-07e-reactions-texts.txt || true
-tap_text evidence/ui-07e-reactions.xml "⭐" || adb shell input tap $((W*88/100)) $((H*38/100))
+if tap_text evidence/ui-07e-reactions.xml "⭐"; then echo "STAR_TAPPED"; else echo "STAR_NOT_IN_REACTIONS_BAR"; adb shell input tap $((W*88/100)) $((H*38/100)); fi
 sleep 4
 shot evidence/07f-star-reaction-sheet.png
 dump_ui ui-07f-star-sheet.xml
 cat evidence/ui-07f-star-sheet-texts.txt || true
+# Commit the star reaction if the original sheet opened (gold badge proof).
+if grep -qiE "stars|نجوم|supporters|داعمين" evidence/ui-07f-star-sheet.xml; then
+  tap_text evidence/ui-07f-star-sheet.xml "إرسال" || tap_text evidence/ui-07f-star-sheet.xml "Send" || adb shell input tap $((W*50/100)) $((H*92/100))
+  sleep 6
+  shot evidence/07g-star-reaction-gold.png
+  dump_ui ui-07g-gold.xml
+  cat evidence/ui-07g-gold-texts.txt || true
+else
+  echo "STAR_SHEET_NOT_OPENED"
+fi
 adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
@@ -345,10 +409,13 @@ dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog); row already
 # visible in the settings screenshot, tap it from that dump (no swipe).
+ensure_alive before-gifts
 tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || adb shell input tap $((W*70/100)) $((H*75/100))
 sleep 6
-shot evidence/08b0-gifts-sheet-open.png
+ensure_alive after-gifts-tap
+shot evidence/08b0-gifts-sheet-open.png || { ensure_alive gifts-retry; shot evidence/08b0-gifts-sheet-open.png || true; }
 dump_ui ui-08b0-gifts.xml
+cat evidence/ui-08b0-gifts-texts.txt || true
 adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*45/100)) 600; sleep 2
 sleep 4
 shot evidence/08b-gifts-stars-sheet.png
@@ -357,11 +424,13 @@ cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
 adb shell input keyevent 4
 sleep 2
+ensure_alive before-collectible
 adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true
 sleep 8
+ensure_alive after-collectible-link
 dump_ui ui-08c1-collectible.xml
-if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-1852" -p "$PKG" || true; sleep 8; fi
-shot evidence/08c-collectible-detail.png
+if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-1852" -p "$PKG" || true; sleep 8; ensure_alive collectible-retry; dump_ui ui-08c1-collectible.xml; fi
+shot evidence/08c-collectible-detail.png || { ensure_alive collectible-shot-retry; shot evidence/08c-collectible-detail.png || true; }
 dump_ui ui-08c-collectible.xml
 cat evidence/ui-08c-collectible-texts.txt || true
 adb shell input keyevent 4
@@ -427,3 +496,6 @@ cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
 cat evidence/logcat-fatal.txt
 ls -la evidence/
+for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
+  if [ -s "evidence/$f" ]; then echo "EVIDENCE_PRESENT $f $(stat -c%s evidence/$f)"; else echo "EVIDENCE_MISSING $f"; fi
+done | tee evidence/evidence-check.txt
