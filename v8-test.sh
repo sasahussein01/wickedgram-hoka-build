@@ -6,6 +6,7 @@
 # original ChatActivity, sending from its original input field, and the
 # message arriving on the real Supabase server. No fabricated chat screens.
 set -x
+adb() { timeout 120 command adb "$@"; }
 mkdir -p evidence
 PKG=com.wickedgram.messenger
 APK=$(find apks -name "*x86_64*.apk" | head -n 1)
