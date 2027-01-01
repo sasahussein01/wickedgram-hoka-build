@@ -221,6 +221,7 @@ public class HokaStickers {
         info.hash = 8;
         info.emojis = true;
         info.installed = true;
+        info.flags |= (1 << 5); // animated: tgs/webm must PLAY, not thumb
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -338,8 +339,11 @@ public class HokaStickers {
                         if (thumb == null || thumb.location == null) continue;
                         String stem = thumb.location.volume_id
                                 + "_" + thumb.location.local_id;
+                        // v9: JPEG thumbs composite on WHITE (Ava: white
+                        // background behind premium emoji). Delete stale
+                        // white thumbs; transparent WebP thumb only.
                         File jpg = new File(imgDir, stem + ".jpg");
-                        if (!isJpeg(jpg)) writeJpegThumb(file, jpg);
+                        if (jpg.exists()) jpg.delete();
                         File webp = new File(imgDir, stem + ".webp");
                         if (!webp.exists() || webp.length() == 0) {
                             if (file.getName().toLowerCase(java.util.Locale.US)
