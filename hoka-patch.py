@@ -713,14 +713,6 @@ def dialogs_history_hoka(src):
 patch("org/telegram/messenger/MessagesController.java", dialogs_history_hoka, "dialogs/history cache")
 
 
-print("failures:", failures if failures else "none")
-# Core patches must land; cosmetic ones warn only.
-core = [f for f in failures if any(k in f for k in
-        ["connection state", "sticker send", "checkStickers", "theme themeInfo"])]
-if core:
-    print("CORE PATCH FAILURES:", core)
-    sys.exit(1)
-print("hoka-patch.py done")
 
 # 21) Hoka: cached history/dialogs are final; never re-query MTProto
 def mc_final(src):
@@ -730,6 +722,14 @@ def mc_final(src):
     src = must_replace(src, "            if (!fromCache && !migrate && dialogsLoadOffset[UserConfig.i_dialogsLoadOffsetId] != -1 && loadType == 0) {",
                        "            if (!org.telegram.messenger.hoka.HokaConfig.ENABLED && !fromCache && !migrate && dialogsLoadOffset[UserConfig.i_dialogsLoadOffsetId] != -1 && loadType == 0) {",
                        "dialogs cache final")
+    src = must_replace(src, """    public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
+        if (loadingDialogs.get(folderId) || resetingDialogs) {""",
+                       """    public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && !fromCache && dialogsLoaded) {
+            return;
+        }
+        if (loadingDialogs.get(folderId) || resetingDialogs) {""",
+                       "dialogs loop guard")
     src = src.replace("loadDialogs(folderId, 0, count, false);",
                       "loadDialogs(folderId, 0, count, org.telegram.messenger.hoka.HokaConfig.ENABLED);")
     return src
@@ -752,3 +752,11 @@ def launch_nft(src):
             TL_stars.getUniqueStarGift req = new TL_stars.getUniqueStarGift();""",
         "nft link on Hoka")
 patch("org/telegram/ui/LaunchActivity.java", launch_nft, "nft link")
+print("failures:", failures if failures else "none")
+# Core patches must land; cosmetic ones warn only.
+core = [f for f in failures if any(k in f for k in
+        ["connection state", "sticker send", "checkStickers", "theme themeInfo"])]
+if core:
+    print("CORE PATCH FAILURES:", core)
+    sys.exit(1)
+print("hoka-patch.py done")
