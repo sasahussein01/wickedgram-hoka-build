@@ -26,8 +26,8 @@ public final class HokaConfig {
      * versionCode suffix) for every published update; a higher number on
      * the server forces the in-app update dialog on every open.
      */
-    public static final int VERSION = 8;
-    public static final String VERSION_NAME = "8.0-hoka";
+    public static final int VERSION = 9;
+    public static final String VERSION_NAME = "9.0-hoka";
     /**
      * Forced-update manifest, checked on every app open (GitHub = server).
      * The GitHub API contents endpoint is used instead of
