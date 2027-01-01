@@ -32,7 +32,10 @@ import java.util.concurrent.Executors;
  */
 public final class HokaApi {
     public static final String TAG = "HokaSupabase";
-    private static final String PREFS = "hoka_session";
+    private static String prefsName() {
+        int acc = org.telegram.messenger.UserConfig.selectedAccount;
+        return acc == 0 ? "hoka_session" : "hoka_session_" + acc;
+    }
     public static final ExecutorService IO = Executors.newCachedThreadPool();
 
     private HokaApi() {}
@@ -51,7 +54,7 @@ public final class HokaApi {
 
     // ---------------------------------------------------------------- session
     public static Session loadSession(Context ctx) {
-        SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences p = ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE);
         String at = p.getString("access_token", null);
         if (at == null) return null;
         Session s = new Session();
@@ -64,7 +67,7 @@ public final class HokaApi {
     }
 
     public static void saveSession(Context ctx, Session s) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit()
                 .putString("access_token", s.accessToken)
                 .putString("refresh_token", s.refreshToken)
                 .putString("user_id", s.userId)
@@ -74,7 +77,7 @@ public final class HokaApi {
     }
 
     public static void clearSession(Context ctx) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit().clear().apply();
     }
 
     private static Session sessionFromJson(JSONObject d) throws Exception {
