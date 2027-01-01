@@ -331,8 +331,9 @@ adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 30
 shot evidence/07b3-other-pack-tab.png
 dump_ui ui-07b3-pack.xml
 # Scroll the grid a little: strip must stay pinned, title/grid below.
-adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400; sleep 2
 shot evidence/07b-premium-emoji-panel.png
+adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400; sleep 2
+shot evidence/07b-scrolled-panel.png
 dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
 # Tap a premium emoji cell in the grid (inserts into the original input).
