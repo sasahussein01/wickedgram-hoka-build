@@ -20,13 +20,15 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant "$PKG" android.permission.READ_CONTACTS || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 adb shell pm grant "$PKG" android.permission.CAMERA || true
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
 adb shell settings put global hide_error_dialogs 1 || true
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
-timeout 15 adb logcat -c || true
+adb logcat -c
 
 shot() {
-  timeout 20 adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
+  adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
   adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
 }
 launch_app() {
@@ -35,7 +37,7 @@ launch_app() {
 }
 dump_ui() {
   adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-  timeout 20 adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || echo "<hierarchy/>" > "evidence/$1"
   # Dismiss emulator ANR dialogs (Pixel Launcher) that block the app.
   if grep -q "isn't responding" "evidence/$1" 2>/dev/null; then
@@ -43,7 +45,7 @@ dump_ui() {
     adb shell input tap 540 1360
     sleep 3
     adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-    timeout 20 adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
   fi
   grep -o 'text="[^"]*"' "evidence/$1" | sort -u > "evidence/${1%.xml}-texts.txt" || true
@@ -136,26 +138,25 @@ adb shell ls -la "/data/data/$PKG/shared_prefs/" | tee evidence/prefs.txt || \
   adb shell run-as "$PKG" ls -la shared_prefs/ | tee evidence/prefs.txt
 grep -q "hoka_session.xml" evidence/prefs.txt || { echo "SESSION_INJECT_FAILED"; exit 1; }
 rm -f evidence/hoka_session.xml
-timeout 15 adb logcat -c || true
+adb logcat -c
 launch_app
 sleep 15
 dump_ui ui-00-permission.xml
 tap_text evidence/ui-00-permission.xml "Allow" || true
 sleep 3
 shot evidence/01-original-dialogs.png
-for i in $(seq 1 16); do
+for i in $(seq 1 24); do
   dump_ui ui-01-dialogs.xml
   if [ "$i" = "12" ]; then launch_app; sleep 5; fi
-  if grep -qiE "Wickedgram|Search Chats|Saved Messages" evidence/ui-01-dialogs-texts.txt 2>/dev/null; then break; fi
-  if timeout 10 adb logcat -d -t 5000 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
+  if adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
 shot evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
-if ! grep -qiE "Wickedgram|Search Chats|Saved Messages" evidence/ui-01-dialogs-texts.txt 2>/dev/null && ! timeout 10 adb logcat -d -t 5000 2>/dev/null | grep -q "Hoka sync applied"; then
+if ! adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
-  timeout 10 adb logcat -d -t 5000 > evidence/logcat-full.txt
+  adb logcat -d > evidence/logcat-full.txt
   grep -i "HokaSupabase" evidence/logcat-full.txt || true
   exit 1
 fi
@@ -263,9 +264,17 @@ dump_ui ui-07b-panel.xml
 tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*94/100))
 sleep 4
 shot evidence/07b0-emoji-panel-top.png
+# Premium packs are category tabs after the standard ones: swipe the tabs
+# strip (top of panel) to its end and tap the last pack tab.
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
 shot evidence/07b1-emoji-categories.png
-for i in $(seq 1 45); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 300; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
+for i in 1 2 3; do adb shell input swipe $((W*80/100)) $((H*655/1000)) $((W*20/100)) $((H*655/1000)) 300; sleep 1; done
+shot evidence/07b1b-emoji-pack-tabs.png
+adb shell input tap $((W*78/100)) $((H*655/1000)); sleep 3
+dump_ui ui-07b-emoji-panel.xml
+if ! grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then
+  for i in $(seq 1 60); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 250; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
+fi
 shot evidence/07b-premium-emoji-panel.png
 cat evidence/ui-07b-emoji-panel-texts.txt || true
 # Tap a premium emoji cell in the grid (inserts into the original input).
@@ -298,8 +307,8 @@ shot evidence/07d-message-premium-emoji.png
 dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
-# --- Star reaction: long-press message, reactions bar, star sheet ---
-adb shell input swipe $((W*70/100)) $((H*55/100)) $((W*70/100)) $((H*55/100)) 550
+# --- Star reaction: long-press an incoming message, reactions bar, star sheet ---
+adb shell input swipe $((W*25/100)) $((H*40/100)) $((W*25/100)) $((H*40/100)) 900
 sleep 3
 shot evidence/07e-reactions-bar.png
 dump_ui ui-07e-reactions.xml
@@ -328,10 +337,13 @@ shot evidence/08-settings.png
 dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog)
+adb shell input swipe $((W*50/100)) $((H*80/100)) $((W*50/100)) $((H*45/100)) 400; sleep 2
+dump_ui ui-08-settings.xml
 tap_text evidence/ui-08-settings.xml "الهدايا والنجوم ⭐" || adb shell input tap $((W*70/100)) $((H*75/100))
 sleep 6
-adb shell input swipe $((W*50/100)) $((H*95/100)) $((W*50/100)) $((H*40/100)) 600; sleep 2
-adb shell input swipe $((W*50/100)) $((H*90/100)) $((W*50/100)) $((H*45/100)) 600
+shot evidence/08b0-gifts-sheet-open.png
+dump_ui ui-08b0-gifts.xml
+adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*45/100)) 600; sleep 2
 sleep 4
 shot evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
@@ -339,10 +351,10 @@ cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
 adb shell input keyevent 4
 sleep 2
-adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-1852" -p "$PKG" || true
+adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true
 sleep 8
 dump_ui ui-08c1-collectible.xml
-if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true; sleep 8; fi
+if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-1852" -p "$PKG" || true; sleep 8; fi
 shot evidence/08c-collectible-detail.png
 dump_ui ui-08c-collectible.xml
 cat evidence/ui-08c-collectible-texts.txt || true
@@ -398,7 +410,7 @@ else:
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
-timeout 10 adb logcat -d -t 5000 > evidence/logcat-full.txt
+adb logcat -d > evidence/logcat-full.txt
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
