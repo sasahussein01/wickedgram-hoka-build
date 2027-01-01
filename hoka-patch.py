@@ -706,12 +706,8 @@ def dialogs_history_hoka(src):
         if (loadingDialogs.get(folderId) || resetingDialogs) {""",
         "dialogs from cache Hoka")
     src = must_replace(src,
-        """    private void loadMessagesInternal(long dialogId, long mergeDialogId, boolean loadInfo, int count, int max_id, int offset_date, boolean fromCache, int minDate, int classGuid, int load_type, int last_message_id, int mode, long threadMessageId, int loadIndex, int first_unread, int unread_count, int last_date, boolean queryFromServer, int mentionsCount, boolean loadDialog, boolean processMessages, boolean isTopic, Timer loaderLogger, long hash) {""",
-        """    private void loadMessagesInternal(long dialogId, long mergeDialogId, boolean loadInfo, int count, int max_id, int offset_date, boolean fromCache, int minDate, int classGuid, int load_type, int last_message_id, int mode, long threadMessageId, int loadIndex, int first_unread, int unread_count, int last_date, boolean queryFromServer, int mentionsCount, boolean loadDialog, boolean processMessages, boolean isTopic, Timer loaderLogger, long hash) {
-        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
-            fromCache = true;
-            queryFromServer = false;
-        }""",
+        "&& (fromCache || DialogObject.isEncryptedDialog(dialogId))) {",
+        "&& (fromCache || org.telegram.messenger.hoka.HokaConfig.ENABLED || DialogObject.isEncryptedDialog(dialogId))) {",
         "history from cache Hoka")
     return src
 patch("org/telegram/messenger/MessagesController.java", dialogs_history_hoka, "dialogs/history cache")
