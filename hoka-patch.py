@@ -319,8 +319,13 @@ def stars_controller(src):
             giftsLoading = false;
             giftsRemoteTime = System.currentTimeMillis();
             org.telegram.messenger.hoka.HokaStars.refreshState(null);
-            NotificationCenter.getInstance(currentAccount)
-                    .postNotificationName(NotificationCenter.starGiftsLoaded);
+            // Delayed: GiftSheet registers its observer after calling
+            // loadStarGifts() in its constructor; a synchronous post
+            // would be missed and the sheet would stay empty/collapsed.
+            final int acc = currentAccount;
+            org.telegram.messenger.AndroidUtilities.runOnUIThread(() ->
+                    NotificationCenter.getInstance(acc)
+                            .postNotificationName(NotificationCenter.starGiftsLoaded), 350);
             return;
         }""", "gift catalog from Hoka")
     return src
@@ -349,8 +354,8 @@ def settings_hoka_rows(src):
                 presentSettingFragment(new org.telegram.messenger.hoka.HokaDeveloperActivity());
                 break;
             case 29:
-                new org.telegram.ui.Gifts.GiftSheet(getContext(), currentAccount,
-                        getUserConfig().getClientUserId(), null).show();
+                showDialog(new org.telegram.ui.Gifts.GiftSheet(getContext(), currentAccount,
+                        getUserConfig().getClientUserId(), null));
                 break;
             case 1:""", "settings developer/gifts cases")
     return src
@@ -968,6 +973,21 @@ def seen_row_hoka(src):
         "final boolean showPrivateMessageSeen = !org.telegram.messenger.hoka.HokaConfig.ENABLED &&")
     return src
 patch("org/telegram/ui/ChatActivity.java", seen_row_hoka, "seen row")
+
+
+# 31) GiftInfoBottomSheet.handleIntent runs before link parsing and can
+# swallow nft links in Hoka mode; skip it there + log every intent.
+def intent_entry_hoka(src):
+    src = must_replace(src,
+        "        if (GiftInfoBottomSheet.handleIntent(intent, progress)) {",
+        "        android.util.Log.d(\"HokaSupabase\", \"Hoka handleIntent action=\""
+        " + (intent != null ? intent.getAction() : null)"
+        " + \" data=\" + (intent != null ? intent.getData() : null));\n"
+        "        if (!org.telegram.messenger.hoka.HokaConfig.ENABLED"
+        " && GiftInfoBottomSheet.handleIntent(intent, progress)) {",
+        "gift info intent skip")
+    return src
+patch("org/telegram/ui/LaunchActivity.java", intent_entry_hoka, "intent entry")
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
