@@ -352,11 +352,11 @@ shot evidence/07b-premium-emoji-panel.png
 # Original pack-tabs strip is pinned on top of the panel (pack icon
 # buttons, ~65% height): tap a pack icon -> grid jumps to that pack,
 # its title + grid below the strip. Then tap a different pack icon.
-adb shell input tap $((W*62/100)) $((H*652/1000)); sleep 12
+adb shell input tap $((W*62/100)) $((H*652/1000)); sleep 5
 adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 300; sleep 3
 shot evidence/07b2-pack-tab-tapped.png
 dump_ui ui-07b2-pack.xml
-adb shell input tap $((W*30/100)) $((H*652/1000)); sleep 12
+adb shell input tap $((W*30/100)) $((H*652/1000)); sleep 5
 adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 300; sleep 3
 shot evidence/07b3-other-pack-tab.png
 dump_ui ui-07b3-pack.xml
