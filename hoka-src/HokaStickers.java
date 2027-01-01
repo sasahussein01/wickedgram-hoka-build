@@ -233,13 +233,18 @@ public class HokaStickers {
         // original panel cells stayed blank. Copy explicitly to the real
         // loader locations (document dir + thumb image dir).
         try {
-            File dir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_DOCUMENT);
-            if (dir != null) {
-                if (!dir.exists()) dir.mkdirs();
-                File attach = new File(dir, FileLoader.getAttachFileName(doc));
-                if (!attach.exists() || attach.length() == 0) {
-                    java.nio.file.Files.copy(file.toPath(), attach.toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            // FileLoader.getLocalFile() only checks CACHE/IMAGE/VIDEO/FILES
+            // (not DOCUMENT), so the attach file must also live in CACHE.
+            for (int type : new int[]{FileLoader.MEDIA_DIR_DOCUMENT,
+                    FileLoader.MEDIA_DIR_CACHE, FileLoader.MEDIA_DIR_IMAGE}) {
+                File dir = FileLoader.getDirectory(type);
+                if (dir != null) {
+                    if (!dir.exists()) dir.mkdirs();
+                    File attach = new File(dir, FileLoader.getAttachFileName(doc));
+                    if (!attach.exists() || attach.length() == 0) {
+                        java.nio.file.Files.copy(file.toPath(), attach.toPath(),
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
                 }
             }
             if (doc.thumbs != null && doc.thumbs.isEmpty()) {
