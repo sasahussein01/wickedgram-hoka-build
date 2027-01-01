@@ -32,6 +32,15 @@ dump_ui() {
   adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
   adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || echo "<hierarchy/>" > "evidence/$1"
+  # Dismiss emulator ANR dialogs (Pixel Launcher) that block the app.
+  if grep -q "isn't responding" "evidence/$1" 2>/dev/null; then
+    echo "ANR dialog detected, dismissing"
+    adb shell input tap 540 1360
+    sleep 3
+    adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
+    adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
+  fi
   grep -o 'text="[^"]*"' "evidence/$1" | sort -u > "evidence/${1%.xml}-texts.txt" || true
 }
 tap_text() {
