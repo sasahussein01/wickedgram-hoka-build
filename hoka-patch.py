@@ -734,3 +734,21 @@ def mc_final(src):
                       "loadDialogs(folderId, 0, count, org.telegram.messenger.hoka.HokaConfig.ENABLED);")
     return src
 patch("org/telegram/messenger/MessagesController.java", mc_final, "cache final")
+
+# 22) t.me/nft + tg://nft links open ORIGINAL StarGiftSheet from Hoka catalog
+def launch_nft(src):
+    return must_replace(src, """        } else if (uniqueGiftSlug != null) {
+            TL_stars.getUniqueStarGift req = new TL_stars.getUniqueStarGift();""",
+        """        } else if (uniqueGiftSlug != null && org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            TL_stars.TL_starGiftUnique hokaGift =
+                    org.telegram.messenger.hoka.HokaGiftCatalog.collectibleBySlug(uniqueGiftSlug);
+            if (hokaGift != null) {
+                final StarGiftSheet sheet = new StarGiftSheet(this, intentAccount, 0, null)
+                        .set(uniqueGiftSlug, hokaGift, null);
+                BaseFragment lastFragment = getSafeLastFragment();
+                if (lastFragment != null) lastFragment.showDialog(sheet); else sheet.show();
+            }
+        } else if (uniqueGiftSlug != null) {
+            TL_stars.getUniqueStarGift req = new TL_stars.getUniqueStarGift();""",
+        "nft link on Hoka")
+patch("org/telegram/ui/LaunchActivity.java", launch_nft, "nft link")
