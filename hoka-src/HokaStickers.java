@@ -265,7 +265,7 @@ public class HokaStickers {
                         880100L + (i + 1) * 1000L, 883000L + i * 10000L, false);
                 if (set != null && !set.documents.isEmpty()) out.add(set);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { Log.w(HokaApi.TAG, "Hoka sticker packs.json failed", e); }
         return out;
     }
 
@@ -288,7 +288,7 @@ public class HokaStickers {
         info.hash = 8;
         info.emojis = emoji;
         info.installed = true;
-        info.flags |= (1 << 5); // TL stickerSet animated flag
+        if (emoji) info.flags |= (1 << 5); // animated only for emoji packs
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -644,7 +644,7 @@ public class HokaStickers {
         info.hash = 8;
         info.emojis = emoji;
         info.installed = true;
-        info.flags |= (1 << 5); // TL stickerSet animated flag
+        if (emoji) info.flags |= (1 << 5); // animated only for emoji packs
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
