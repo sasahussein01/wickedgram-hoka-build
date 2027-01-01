@@ -354,8 +354,11 @@ def settings_hoka_rows(src):
                 presentSettingFragment(new org.telegram.messenger.hoka.HokaDeveloperActivity());
                 break;
             case 29:
-                showDialog(new org.telegram.ui.Gifts.GiftSheet(getContext(), currentAccount,
-                        getUserConfig().getClientUserId(), null));
+                org.telegram.ui.Gifts.GiftSheet hokaGiftSheet =
+                        new org.telegram.ui.Gifts.GiftSheet(getContext(), currentAccount,
+                                getUserConfig().getClientUserId(), null);
+                hokaGiftSheet.setFullHeight(true);
+                showDialog(hokaGiftSheet);
                 break;
             case 1:""", "settings developer/gifts cases")
     return src
@@ -988,6 +991,58 @@ def intent_entry_hoka(src):
         "gift info intent skip")
     return src
 patch("org/telegram/ui/LaunchActivity.java", intent_entry_hoka, "intent entry")
+
+
+# 32) NFT links handled directly at activity entry (onCreate/onNewIntent)
+# in Hoka mode, full-height original StarGiftSheet. The generic link
+# parser path was not reached on the emulator for VIEW intents.
+def nft_entry_hoka(src):
+    helper = """
+    private boolean hokaHandleNftIntent(Intent intent) {
+        if (!org.telegram.messenger.hoka.HokaConfig.ENABLED
+                || intent == null || intent.getData() == null) return false;
+        String data = intent.getData().toString();
+        android.util.Log.d("HokaSupabase", "Hoka nft entry data=" + data);
+        String slug = null;
+        int idx = data.indexOf("/nft/");
+        if (idx >= 0) slug = data.substring(idx + 5);
+        if (slug == null) slug = intent.getData().getQueryParameter("slug");
+        if (slug == null || slug.isEmpty()) return false;
+        int q = slug.indexOf('?'); if (q >= 0) slug = slug.substring(0, q);
+        int sl = slug.indexOf('/'); if (sl >= 0) slug = slug.substring(0, sl);
+        TL_stars.TL_starGiftUnique gift =
+                org.telegram.messenger.hoka.HokaGiftCatalog.collectibleBySlug(slug);
+        android.util.Log.d("HokaSupabase", "Hoka nft entry slug=" + slug
+                + " gift=" + (gift != null ? gift.slug : "null"));
+        if (gift == null) return false;
+        final String finalSlug = slug;
+        AndroidUtilities.runOnUIThread(() -> {
+            StarGiftSheet sheet = new StarGiftSheet(this, currentAccount, 0, null)
+                    .set(finalSlug, gift, null);
+            sheet.setFullHeight(true);
+            BaseFragment lastFragment = getSafeLastFragment();
+            if (lastFragment != null) lastFragment.showDialog(sheet); else sheet.show();
+        }, 600);
+        return true;
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {"""
+    src = must_replace(src, "    @Override\n    public void onNewIntent(Intent intent) {",
+                       helper, "nft entry helper")
+    src = must_replace(src,
+        "        handleIntent(getIntent(), false, savedInstanceState != null, false, null, true, true);",
+        "        if (!hokaHandleNftIntent(getIntent())) {\n"
+        "            handleIntent(getIntent(), false, savedInstanceState != null, false, null, true, true);\n"
+        "        }",
+        "nft entry onCreate")
+    src = must_replace(src,
+        "        handleIntent(intent, true, false, false, null, true, true);",
+        "        if (!hokaHandleNftIntent(intent))"
+        " handleIntent(intent, true, false, false, null, true, true);",
+        "nft entry onNewIntent")
+    return src
+patch("org/telegram/ui/LaunchActivity.java", nft_entry_hoka, "nft entry")
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
