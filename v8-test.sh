@@ -389,14 +389,19 @@ PYEOF
 echo "star long-press bubble -> $BUBBLE"
 for dur in 650 500 800; do
   adb shell input swipe $BUBBLE $BUBBLE $dur
-  sleep 4
+  sleep 6
   dump_ui ui-07e-reactions.xml
   if grep -q "Selected" evidence/ui-07e-reactions.xml; then
     echo "selection mode instead of reactions (dur $dur), backing out"
     adb shell input keyevent 4; sleep 2; continue
   fi
-  break
+  if grep -qE "تحويل|Translate|Copy as Markdown" evidence/ui-07e-reactions.xml; then
+    echo "REACTIONS_MENU_OPEN dur $dur"; break
+  fi
+  echo "reactions menu not open yet (dur $dur)"
 done
+sleep 3
+dump_ui ui-07e-reactions.xml
 shot evidence/07e-reactions-bar.png
 cat evidence/ui-07e-reactions-texts.txt || true
 # Star is first in the original reactions bar (above the menu popup).
@@ -409,7 +414,7 @@ for node in re.finditer(r'<node[^>]*>',xml):
     if 'text="Unknown error"' in n or 'text="تحويل"' in n or 'text="Translate"' in n:
         b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n)
         if b: ys.append(int(b.group(2)))
-print(110, (min(ys)-75) if ys else 1150)
+print(95, (min(ys)-128) if ys else 1462)
 PYEOF
 )
 echo "star tap -> $STAR_XY"
@@ -454,7 +459,7 @@ shot evidence/08b0-gifts-sheet-open.png || { ensure_alive gifts-retry; shot evid
 dump_ui ui-08b0-gifts.xml
 cat evidence/ui-08b0-gifts-texts.txt || true
 for i in 1 2 3; do
-  adb shell input swipe $((W*50/100)) $((H*94/100)) $((W*50/100)) $((H*40/100)) 800; sleep 3
+  adb shell input swipe $((W*50/100)) $((H*89/100)) $((W*50/100)) $((H*40/100)) 1200; sleep 3
   dump_ui ui-08b-gifts.xml
   if grep -qiE "stars|نجوم|gift|هدية|balance|رصيد" evidence/ui-08b-gifts.xml; then echo "GIFTS_SHEET_EXPANDED"; break; fi
   echo "gifts sheet not expanded yet ($i)"
@@ -481,7 +486,7 @@ dump_ui ui-08c1-collectible.xml
 cat evidence/ui-08c1-collectible-texts.txt || true
 if ! grep -qiE "Plush|1852|Hue Jester" evidence/ui-08c1-collectible.xml; then
   echo "https nft sheet not visible, expanding from 94%"
-  adb shell input swipe $((W*50/100)) $((H*94/100)) $((W*50/100)) $((H*35/100)) 800; sleep 3
+  adb shell input swipe $((W*50/100)) $((H*89/100)) $((W*50/100)) $((H*35/100)) 1200; sleep 3
   dump_ui ui-08c1-collectible.xml
   cat evidence/ui-08c1-collectible-texts.txt || true
 fi
@@ -489,7 +494,7 @@ if ! grep -qiE "Plush|1852|Hue Jester" evidence/ui-08c1-collectible.xml; then
   echo "trying tg:// nft link"
   adb shell am start -a android.intent.action.VIEW -d 'tg://nft?slug=PlushPepe-1852' -n "$PKG/org.telegram.ui.LaunchActivity" || true
   sleep 8
-  adb shell input swipe $((W*50/100)) $((H*94/100)) $((W*50/100)) $((H*35/100)) 800; sleep 3
+  adb shell input swipe $((W*50/100)) $((H*89/100)) $((W*50/100)) $((H*35/100)) 1200; sleep 3
   dump_ui ui-08c1-collectible.xml
   cat evidence/ui-08c1-collectible-texts.txt || true
 fi
