@@ -188,7 +188,7 @@ public class HokaStickers {
                     : lower.endsWith(".tgs") ? "application/x-tgsticker"
                     : lower.endsWith(".png") ? "image/png" : "image/webp";
             doc.size = file.length();
-            doc.dc_id = 0;
+            doc.dc_id = 2;
             doc.localPath = file.getAbsolutePath();
             TLRPC.TL_documentAttributeCustomEmoji emoji =
                     new TLRPC.TL_documentAttributeCustomEmoji();
@@ -349,7 +349,7 @@ public class HokaStickers {
                     : lower.endsWith(".tgs") ? "application/x-tgsticker"
                     : lower.endsWith(".png") ? "image/png" : "image/webp";
             doc.size = file.length();
-            doc.dc_id = 0;
+            doc.dc_id = 2;
             doc.localPath = file.getAbsolutePath();
             if (emoji) {
                 TLRPC.TL_documentAttributeCustomEmoji attr =
@@ -428,7 +428,7 @@ public class HokaStickers {
             doc.date = (int) (System.currentTimeMillis() / 1000);
             doc.mime_type = "image/webp";
             doc.size = file.length();
-            doc.dc_id = 0;
+            doc.dc_id = 2;
             doc.localPath = file.getAbsolutePath();
 
             TLRPC.TL_documentAttributeSticker sticker =
@@ -498,7 +498,7 @@ public class HokaStickers {
             doc.date = (int) (System.currentTimeMillis() / 1000);
             doc.mime_type = "application/x-tgsticker";
             doc.size = file.length();
-            doc.dc_id = 0;
+            doc.dc_id = 2;
             doc.localPath = file.getAbsolutePath();
             TLRPC.TL_documentAttributeSticker sticker =
                     new TLRPC.TL_documentAttributeSticker();
@@ -688,7 +688,7 @@ public class HokaStickers {
                     : lower.endsWith(".tgs") ? "application/x-tgsticker"
                     : lower.endsWith(".png") ? "image/png" : "image/webp";
             doc.size = file.length();
-            doc.dc_id = 0;
+            doc.dc_id = 2;
             doc.localPath = file.getAbsolutePath();
             String alt = alts.getOrDefault(file.getName(), "😀");
             if (emoji) {
