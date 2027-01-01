@@ -250,13 +250,15 @@ public class HokaStickers {
                 if (dir != null) {
                     if (!dir.exists()) dir.mkdirs();
                     File attach = new File(dir, FileLoader.getAttachFileName(doc));
-                    if (!attach.exists() || attach.length() == 0) {
+                    if (!attach.exists() || attach.length() != file.length()) {
                         java.nio.file.Files.copy(file.toPath(), attach.toPath(),
                                 java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     }
                 }
             }
-            if (doc.thumbs != null && doc.thumbs.isEmpty()) {
+            boolean imageDoc = doc.mime_type != null
+                    && (doc.mime_type.startsWith("image/"));
+            if (imageDoc && doc.thumbs != null && doc.thumbs.isEmpty()) {
                 TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
                 thumb.type = "m"; thumb.w = 512; thumb.h = 512;
                 thumb.size = (int) file.length();
@@ -266,7 +268,12 @@ public class HokaStickers {
                 thumb.location = loc;
                 doc.thumbs.add(thumb);
             }
-            if (doc.thumbs != null) {
+            if (imageDoc && doc.thumbs != null) {
+                // StickerEmojiCell loads the THUMB (volume_local.jpg) for
+                // static stickers. Copying WebP bytes into a .jpg name made
+                // the native decoder reject it and the grid stayed blank,
+                // so write a real JPEG thumb (and repair stale .jpg files
+                // left by older builds, which are WebP in disguise).
                 File imgDir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_IMAGE);
                 if (imgDir != null) {
                     if (!imgDir.exists()) imgDir.mkdirs();
@@ -274,10 +281,7 @@ public class HokaStickers {
                         if (thumb == null || thumb.location == null) continue;
                         File t = new File(imgDir, thumb.location.volume_id
                                 + "_" + thumb.location.local_id + ".jpg");
-                        if (!t.exists() || t.length() == 0) {
-                            java.nio.file.Files.copy(file.toPath(), t.toPath(),
-                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        }
+                        if (!isJpeg(t)) writeJpegThumb(file, t);
                     }
                 }
             }
@@ -744,5 +748,65 @@ public class HokaStickers {
         }
         info.count = set.documents.size();
         return set;
+    }
+
+    private static boolean isJpeg(File f) {
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            return in.read() == 0xFF && in.read() == 0xD8;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void writeJpegThumb(File src, File dst) {
+        try {
+            android.graphics.Bitmap bmp =
+                    android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath());
+            if (bmp == null) return;
+            int max = 256;
+            if (bmp.getWidth() > max || bmp.getHeight() > max) {
+                float scale = Math.min((float) max / bmp.getWidth(),
+                        (float) max / bmp.getHeight());
+                bmp = android.graphics.Bitmap.createScaledBitmap(bmp,
+                        Math.max(1, (int) (bmp.getWidth() * scale)),
+                        Math.max(1, (int) (bmp.getHeight() * scale)), true);
+            }
+            // JPEG has no alpha: composite on white like Telegram thumbs.
+            android.graphics.Bitmap flat = android.graphics.Bitmap.createBitmap(
+                    bmp.getWidth(), bmp.getHeight(),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(flat);
+            canvas.drawColor(android.graphics.Color.WHITE);
+            canvas.drawBitmap(bmp, 0, 0, null);
+            try (FileOutputStream out = new FileOutputStream(dst)) {
+                flat.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out);
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka jpeg thumb failed", e);
+        }
+    }
+
+    /** Local available reactions (MTProto getAvailableReactions is blocked
+     *  in Hoka mode, which left the long-press bar empty). Original
+     *  ReactionsContainerLayout renders these; icons fall back to the
+     *  original Emoji drawable when no server animation documents exist. */
+    public static java.util.ArrayList<TLRPC.TL_availableReaction> buildReactions() {
+        String[] emojis = {"❤️", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔",
+                "🤯", "😱", "🤬", "😢", "🎉", "🤩", "🤮", "💩", "🙏", "👌",
+                "🕊️", "🤡", "🥱", "🥴", "😍", "🐳", "❤️‍🔥", "🌚", "🌭",
+                "💯", "🤣", "⚡", "🍌", "🏆", "💔", "🤨", "😐", "🍓", "🍾",
+                "💋", "🖕", "😈", "😴", "😭", "🤓", "👻", "👨‍💻", "👀",
+                "🎃", "🙈", "😇", "😨", "🤝", "✍️", "🤗", "🫡", "🎅",
+                "🎄", "☃️", "💅", "🤪", "🗿", "🆒", "💘", "🙉", "🦄",
+                "😘", "💊", "🙊", "😎", "👾", "🤷‍♂️", "🤷", "🤷‍♀️", "😡"};
+        java.util.ArrayList<TLRPC.TL_availableReaction> out =
+                new java.util.ArrayList<>();
+        for (String e : emojis) {
+            TLRPC.TL_availableReaction r = new TLRPC.TL_availableReaction();
+            r.reaction = e;
+            r.title = e;
+            out.add(r);
+        }
+        return out;
     }
 }
