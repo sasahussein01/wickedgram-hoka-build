@@ -828,6 +828,53 @@ def pin_pack_tabs(src):
             return;
         }
         if (list == null) {""", "pin emoji pack tabs")
+    # v10 (Ava): panel opens ON the premium packs, not normal smileys.
+    # Force the emoji page on open (unless stickers were explicitly
+    # requested via openStickers) and scroll the original grid to the
+    # first premium pack section; retry because packs install async.
+    src = must_replace(src, """    public void openStickers() {
+        if (!stickersBanned) {
+            currentPage = 1;
+        }
+        onOpen(false, false);
+    }""",
+        """    private boolean hokaOpenStickers;
+
+    public void openStickers() {
+        hokaOpenStickers = true;
+        if (!stickersBanned) {
+            currentPage = 1;
+        }
+        onOpen(false, false);
+    }""", "hoka open stickers flag")
+    src = must_replace(src, """    public void onOpen(boolean forceEmoji, boolean groupEmojiHintWasVisible) {
+        if (currentPage != 0 && stickersBanned) {""",
+        """    public void onOpen(boolean forceEmoji, boolean groupEmojiHintWasVisible) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && !hokaOpenStickers) {
+            // Hoka: always open on premium emoji, not normal smileys.
+            currentPage = 0;
+        }
+        hokaOpenStickers = false;
+        if (currentPage != 0 && stickersBanned) {""", "hoka open on premium page")
+    src = must_replace(src, """        showBottomTab(true, true);
+    }
+
+    private NotificationCenter.ObserversGroup observersGroup;""",
+        """        showBottomTab(true, true);
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && currentPage == 0) {
+            // Scroll to the first premium pack (original section); packs
+            // install async, so retry until the section exists.
+            for (long delay : new long[]{250, 900, 2000, 4000}) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (pager != null && pager.getCurrentItem() == 0) {
+                        scrollEmojisToAnimated();
+                    }
+                }, delay);
+            }
+        }
+    }
+
+    private NotificationCenter.ObserversGroup observersGroup;""", "hoka scroll to premium on open")
     return src
 patch("org/telegram/ui/Components/EmojiView.java", pin_pack_tabs, "pin pack tabs")
 
