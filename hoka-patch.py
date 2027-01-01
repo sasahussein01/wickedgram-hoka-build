@@ -116,6 +116,37 @@ def media(src):
         loadingStickers[type] = false;
         loadDate[type] = (int) (System.currentTimeMillis() / 1000);
         getNotificationCenter().postNotificationName(NotificationCenter.stickersDidLoad, type, true);
+    }
+
+    /** Batch install: ONE stickersDidLoad notification for many sets.
+     *  Per-set notifications rebuilt the whole emoji grid per pack and
+     *  froze the panel (ANR, Ava 2027-01-02). */
+    public void hokaInstallStickerSets(int type, java.util.ArrayList<TLRPC.TL_messages_stickerSet> sets) {
+        if (sets == null || type < 0 || type >= stickerSets.length) return;
+        boolean changed = false;
+        synchronized (stickerSets[type]) {
+            for (TLRPC.TL_messages_stickerSet set : sets) {
+                if (set == null || set.set == null) continue;
+                boolean present = false;
+                for (TLRPC.TL_messages_stickerSet s : stickerSets[type]) {
+                    if (s.set != null && s.set.id == set.set.id) present = true;
+                }
+                if (present) continue;
+                stickerSets[type].add(set);
+                stickerSetsById.put(set.set.id, set);
+                installedStickerSetsById.put(set.set.id, set);
+                if (set.set.short_name != null) {
+                    stickerSetsByName.put(set.set.short_name, set);
+                }
+                changed = true;
+            }
+        }
+        stickersLoaded[type] = true;
+        loadingStickers[type] = false;
+        loadDate[type] = (int) (System.currentTimeMillis() / 1000);
+        if (changed) {
+            getNotificationCenter().postNotificationName(NotificationCenter.stickersDidLoad, type, true);
+        }
     }""", "checkStickers local packs")
     src = must_replace(src, """    public void loadRecents(int type, boolean gif, boolean cache, boolean force) {
         if (gif) {""",
@@ -329,6 +360,25 @@ def stars_controller(src):
         if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
             // Hoka: real gift catalog from her server/bundled assets,
             // rendered by the original GiftSheet (no eternal loading).
+            if (!org.telegram.messenger.hoka.HokaGiftCatalog.isCached()) {
+                // ANR fix: 142 collectible documents build off UI thread.
+                giftsLoading = true;
+                org.telegram.messenger.hoka.HokaGiftCatalog.buildGiftsAsync(built -> {
+                    gifts.clear();
+                    gifts.addAll(built);
+                    birthdaySortedGifts.clear();
+                    birthdaySortedGifts.addAll(gifts);
+                    sortedGifts.clear();
+                    sortedGifts.addAll(gifts);
+                    giftsLoaded = true;
+                    giftsLoading = false;
+                    giftsRemoteTime = System.currentTimeMillis();
+                    NotificationCenter.getInstance(currentAccount)
+                            .postNotificationName(NotificationCenter.starGiftsLoaded);
+                });
+                org.telegram.messenger.hoka.HokaStars.refreshState(null);
+                return;
+            }
             gifts.clear();
             gifts.addAll(org.telegram.messenger.hoka.HokaGiftCatalog.buildGifts());
             birthdaySortedGifts.clear();
@@ -897,7 +947,7 @@ def pin_pack_tabs(src):
         if (org.telegram.messenger.hoka.HokaConfig.ENABLED && currentPage == 0) {
             // Scroll to the first premium pack (original section); packs
             // install async, so retry until the section exists.
-            for (long delay : new long[]{250, 900, 2000, 4000}) {
+            for (long delay : new long[]{300, 1600}) {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (pager != null && pager.getCurrentItem() == 0) {
                         scrollEmojisToAnimated();
@@ -1222,3 +1272,14 @@ def emoji_status_hoka(src):
             return;
         }""", "emoji status on Hoka")
 patch("org/telegram/messenger/MessagesController.java", emoji_status_hoka, "emoji status Hoka")
+
+
+# 28) Crash guard: updateInterfaces posted without a mask crashed
+# DialogsActivity (args[0] on empty array, Ava 2027-01-02).
+def dialogs_crash_guard(src):
+    return must_replace(src, """        } else if (id == NotificationCenter.updateInterfaces) {
+            Integer mask = (Integer) args[0];""",
+        """        } else if (id == NotificationCenter.updateInterfaces) {
+            Integer mask = args != null && args.length > 0 && args[0] instanceof Integer
+                    ? (Integer) args[0] : 0;""", "dialogs updateInterfaces guard")
+patch("org/telegram/ui/DialogsActivity.java", dialogs_crash_guard, "dialogs crash guard")
