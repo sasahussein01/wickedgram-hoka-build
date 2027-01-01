@@ -596,7 +596,7 @@ try:
 except Exception as e:
     print("PAYLOAD_DECODE_FAIL", e)
 stamp = str(int(time.time()))
-email = f"hoka.recv.{stamp}@example.com"
+email = f"hoka.recv.{stamp}@gmail.com"
 password = "HokaRecv-" + stamp + "!"
 code, su = req("POST", "/auth/v1/signup", {"email": email, "password": password})
 print("receiver signup", code, str(su)[:200])
@@ -674,7 +674,7 @@ anon = os.environ["ANON_KEY"]
 msg = open("evidence/sent-message.txt").read().strip()
 def req(method, path, body=None, token=None):
     h = {"apikey": anon, "Authorization": "Bearer " + (token or anon),
-         "Content-Type": "application/json"}
+         "Content-Type": "application/json", "Prefer": "return=representation"}
     data = json.dumps(body).encode() if body else None
     r = urllib.request.Request(base + path, data=data, headers=h, method=method)
     with urllib.request.urlopen(r, timeout=30) as resp:
@@ -771,6 +771,8 @@ grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || tr
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
 grep -q "EMOJI_TEXT_ON_SERVER_OK" evidence/server-verify.txt || { echo "EMOJI_TEXT_NOT_ON_SERVER"; exit 1; }
+grep -q "GROUP_MESSAGE_OK" evidence/server-verify.txt || { echo "GROUP_MESSAGE_NOT_OK"; exit 1; }
+grep -q "RECEIVER_MESSAGE_ON_SERVER_OK" evidence/receiver-verify.txt || { echo "RECEIVER_NOT_OK"; exit 1; }
 if [ -s evidence/logcat-fatal.txt ]; then echo "FATAL_FOUND"; cat evidence/logcat-fatal.txt; exit 1; fi
 echo "ORIGINAL_PAGES_TEST_OK"
 echo "=== Hoka log lines ==="
