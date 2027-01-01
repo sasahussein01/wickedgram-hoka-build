@@ -284,6 +284,10 @@ cat evidence/ui-06-stickers-texts.txt || true
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400
 sleep 2
 shot evidence/06b-stickers-scrolled.png
+# Tap a sticker pack icon in the pinned strip -> jumps to that pack.
+adb shell input tap $((W*30/100)) $((H*652/1000)); sleep 4
+shot evidence/06c-sticker-pack-tab.png
+dump_ui ui-06c-sticker-pack.xml
 adb shell input tap $((W*14/100)) $((H*78/100))
 sleep 6
 shot evidence/07-chat-after-sticker.png
@@ -313,18 +317,19 @@ for i in 1 2 3; do
   if grep -q 'text="الرموز التعبيرية"[^>]*selected="true"' evidence/ui-07b-panel.xml; then echo "EMOJI_TAB_SELECTED"; break; fi
 done
 shot evidence/07b0-emoji-panel-top.png
-# Premium packs are category tabs after the standard ones: swipe the tabs
-# strip (top of panel) to its end and tap the last pack tab.
-adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
-shot evidence/07b1-emoji-categories.png
-for i in 1 2 3; do adb shell input swipe $((W*80/100)) $((H*655/1000)) $((W*20/100)) $((H*655/1000)) 300; sleep 1; done
-shot evidence/07b1b-emoji-pack-tabs.png
-adb shell input tap $((W*78/100)) $((H*655/1000)); sleep 3
-dump_ui ui-07b-emoji-panel.xml
-if ! grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then
-  for i in $(seq 1 35); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 250; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
-fi
+# Original pack-tabs strip is pinned on top of the panel (pack icon
+# buttons, ~65% height): tap a pack icon -> grid jumps to that pack,
+# its title + grid below the strip. Then tap a different pack icon.
+adb shell input tap $((W*62/100)) $((H*652/1000)); sleep 4
+shot evidence/07b2-pack-tab-tapped.png
+dump_ui ui-07b2-pack.xml
+adb shell input tap $((W*30/100)) $((H*652/1000)); sleep 4
+shot evidence/07b3-other-pack-tab.png
+dump_ui ui-07b3-pack.xml
+# Scroll the grid a little: strip must stay pinned, title/grid below.
+adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400; sleep 2
 shot evidence/07b-premium-emoji-panel.png
+dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
 # Tap a premium emoji cell in the grid (inserts into the original input).
 adb shell input tap $((W*14/100)) $((H*72/100))
