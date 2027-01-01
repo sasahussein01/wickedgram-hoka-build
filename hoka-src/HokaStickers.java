@@ -49,6 +49,41 @@ public class HokaStickers {
 
     public static TLRPC.Document documentById(long id) { return BY_ID.get(id); }
 
+    /** Find a document's real file in every loader location. */
+    public static File resolveDocumentFile(TLRPC.Document doc) {
+        if (doc == null) return null;
+        try {
+            if (doc.localPath != null) {
+                File f = new File(doc.localPath);
+                if (f.exists() && f.length() > 0) return f;
+            }
+            String attach = FileLoader.getAttachFileName(doc);
+            for (int type : new int[]{FileLoader.MEDIA_DIR_CACHE,
+                    FileLoader.MEDIA_DIR_DOCUMENT, FileLoader.MEDIA_DIR_IMAGE}) {
+                File dir = FileLoader.getDirectory(type);
+                if (dir == null) continue;
+                File f = new File(dir, attach);
+                if (f.exists() && f.length() > 0) return f;
+            }
+            File f = FileLoader.getInstance(
+                    org.telegram.messenger.UserConfig.selectedAccount)
+                    .getPathToAttach(doc);
+            if (f != null && f.exists() && f.length() > 0) return f;
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "resolveDocumentFile failed", e);
+        }
+        return null;
+    }
+
+    /** Build bundled emoji packs (receiver resolving a docId-only entry). */
+    public static synchronized void ensureEmojiPacksBuilt() {
+        try {
+            if (cachedEmojiSets == null) cachedEmojiSets = buildEmojiSets();
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "ensureEmojiPacksBuilt failed", e);
+        }
+    }
+
     /** Register a decoded custom-emoji document exactly like panel docs:
      *  BY_ID lookup + attach copies in the loader dirs, so the original
      *  AnimatedEmojiSpan rendering finds the file instead of drawing blank. */
@@ -58,7 +93,25 @@ public class HokaStickers {
         if (file != null && file.exists()) copyToAttach(doc, file);
     }
 
-    public static synchronized void install(MediaDataController controller, int type) {
+    private static final java.util.Set<Integer> INSTALLING =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+    public static void install(MediaDataController controller, int type) {
+        // v9: pack building does file IO + thumb decode for hundreds of
+        // documents; doing it on the UI thread froze chat opening (Ava v8).
+        boolean ready = (type == MediaDataController.TYPE_EMOJIPACKS
+                && cachedEmojiSets != null)
+                || ((type == MediaDataController.TYPE_IMAGE
+                || type == MediaDataController.TYPE_FAVE) && cachedSets != null);
+        if (ready) { installSync(controller, type); return; }
+        if (!INSTALLING.add(type)) return;
+        new Thread(() -> {
+            try { installSync(controller, type); }
+            finally { INSTALLING.remove(type); }
+        }, "hoka-packs").start();
+    }
+
+    private static synchronized void installSync(MediaDataController controller, int type) {
         try {
             if (type == MediaDataController.TYPE_EMOJIPACKS) {
                 if (cachedEmojiSets == null) cachedEmojiSets = buildEmojiSets();
@@ -572,6 +625,8 @@ public class HokaStickers {
     }
 
     private static volatile boolean remoteDownloading = false;
+    private static final java.util.Map<String, TLRPC.TL_messages_stickerSet>
+            REMOTE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Large premium packs (107MB total) download on demand from Ava's repo
@@ -597,14 +652,21 @@ public class HokaStickers {
                 File packDir = new File(ctx.getFilesDir(), "hoka_packs/" + dir);
                 if (packDir.isDirectory() && packDir.list() != null
                         && packDir.list().length > 1) {
-                    TLRPC.TL_messages_stickerSet set = buildFilePack(packDir,
-                            pack.optString("title", dir),
-                            pack.optString("short_name", dir),
-                            884000L + i * 1000L, 885000L + i * 20000L, emoji);
+                    // v9: cache built remote packs; rebuilding thousands of
+                    // documents on every panel open was the chat lag.
+                    TLRPC.TL_messages_stickerSet set = REMOTE_CACHE.get(dir);
+                    if (set == null) {
+                        set = buildFilePack(packDir,
+                                pack.optString("title", dir),
+                                pack.optString("short_name", dir),
+                                884000L + i * 1000L, 885000L + i * 20000L, emoji);
+                        if (set != null) REMOTE_CACHE.put(dir, set);
+                    }
                     if (set != null && !set.documents.isEmpty()) {
                         controller.hokaInstallStickerSet(type, set);
                     }
                 } else {
+                    pack.put("_idx", i);
                     missing.add(pack);
                 }
             }
@@ -617,12 +679,13 @@ public class HokaStickers {
                             String dir = pack.getString("dir");
                             File packDir = new File(ctx.getFilesDir(),
                                     "hoka_packs/" + dir);
+                            int idx = pack.optInt("_idx", 0);
                             TLRPC.TL_messages_stickerSet set = buildFilePack(packDir,
                                     pack.optString("title", dir),
                                     pack.optString("short_name", dir),
-                                    884000L + dir.hashCode() % 900,
-                                    885000L + Math.abs(dir.hashCode() % 900) * 20000L,
-                                    emoji);
+                                    884000L + idx * 1000L,
+                                    885000L + idx * 20000L, emoji);
+                            if (set != null) REMOTE_CACHE.put(dir, set);
                             if (set != null && !set.documents.isEmpty()) {
                                 AndroidUtilitiesRun(() ->
                                         controller.hokaInstallStickerSet(type, set));
