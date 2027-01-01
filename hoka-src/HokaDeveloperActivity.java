@@ -233,7 +233,13 @@ public class HokaDeveloperActivity extends BaseFragment {
     }
 
     private void giftPicker(Context ctx, String targetUid, boolean adminGrant) {
-        String[][] catalog = HokaStars.LOCAL_CATALOG;
+        // All gifts: 11 regular + Ava collectibles + 126 collections.
+        java.util.ArrayList<String[]> rows = new java.util.ArrayList<>(
+                java.util.Arrays.asList(HokaStars.LOCAL_CATALOG));
+        for (String[] col : HokaGiftCatalog.collectibleCollections()) {
+            rows.add(new String[]{col[0], col[1] + " #" + col[2], "🎁", col[3], "100"});
+        }
+        String[][] catalog = rows.toArray(new String[0][]);
         String[] titles = new String[catalog.length];
         for (int i = 0; i < catalog.length; i++) {
             titles[i] = catalog[i][2] + " " + catalog[i][1]
