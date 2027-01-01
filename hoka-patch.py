@@ -724,13 +724,13 @@ print("hoka-patch.py done")
 
 # 21) Hoka: cached history/dialogs are final; never re-query MTProto
 def mc_final(src):
-    src = must_replace(src, """    public void processLoadedMessages(TLRPC.messages_Messages messagesRes, int resCount, long dialogId, long mergeDialogId, int count, int max_id, int offset_date, boolean isCache, int classGuid,
-                                      int first_unread, int last_message_id, int unread_count, int last_date, int load_type, boolean isEnd, int mode, long threadMessageId, int loadIndex, boolean queryFromServer, int mentionsCount, boolean needProcess, boolean isTopic, Timer loaderLogger) {""",
-                       """    public void processLoadedMessages(TLRPC.messages_Messages messagesRes, int resCount, long dialogId, long mergeDialogId, int count, int max_id, int offset_date, boolean isCache, int classGuid,
-                                      int first_unread, int last_message_id, int unread_count, int last_date, int load_type, boolean isEnd, int mode, long threadMessageId, int loadIndex, boolean queryFromServer, int mentionsCount, boolean needProcess, boolean isTopic, Timer loaderLogger) {
-        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) { queryFromServer = false; isEnd = true; }""", "history cache final")
-    src = must_replace(src, """    public void processLoadedDialogs(final TLRPC.messages_Dialogs dialogsRes, ArrayList<TLRPC.EncryptedChat> encChats, ArrayList<TLRPC.UserFull> fullUsers, int folderId, int offset, int count, int loadType, boolean resetEnd, boolean migrate, boolean fromCache) {""",
-                       """    public void processLoadedDialogs(final TLRPC.messages_Dialogs dialogsRes, ArrayList<TLRPC.EncryptedChat> encChats, ArrayList<TLRPC.UserFull> fullUsers, int folderId, int offset, int count, int loadType, boolean resetEnd, boolean migrate, boolean fromCache) {
-        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) { fromCache = true; }""", "dialogs cache final")
+    src = must_replace(src, "        if (!DialogObject.isEncryptedDialog(dialogId) && isCache && reload) {",
+                       "        if (!org.telegram.messenger.hoka.HokaConfig.ENABLED && !DialogObject.isEncryptedDialog(dialogId) && isCache && reload) {",
+                       "history cache final")
+    src = must_replace(src, "            if (!fromCache && !migrate && dialogsLoadOffset[UserConfig.i_dialogsLoadOffsetId] != -1 && loadType == 0) {",
+                       "            if (!org.telegram.messenger.hoka.HokaConfig.ENABLED && !fromCache && !migrate && dialogsLoadOffset[UserConfig.i_dialogsLoadOffsetId] != -1 && loadType == 0) {",
+                       "dialogs cache final")
+    src = src.replace("loadDialogs(folderId, 0, count, false);",
+                      "loadDialogs(folderId, 0, count, org.telegram.messenger.hoka.HokaConfig.ENABLED);")
     return src
 patch("org/telegram/messenger/MessagesController.java", mc_final, "cache final")
