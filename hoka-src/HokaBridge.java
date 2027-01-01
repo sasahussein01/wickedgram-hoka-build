@@ -184,16 +184,23 @@ public final class HokaBridge {
      * DialogsActivity) instead of the login page.
      */
     public static void activateTelegramUser(Context ctx, HokaApi.Session session, String displayName) {
+        activateTelegramUser(ctx, session, displayName, UserConfig.selectedAccount);
+    }
+
+    /** Activate a specific account slot (multi-account add/switch). */
+    public static void activateTelegramUser(Context ctx, HokaApi.Session session,
+                                            String displayName, int account) {
         if (session == null || session.userId == null) return;
         String name = displayName;
+        String prefs = account == 0 ? "hoka_session" : "hoka_session_" + account;
         if (name == null || name.isEmpty()) {
-            name = ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
+            name = ctx.getSharedPreferences(prefs, Context.MODE_PRIVATE)
                     .getString("self_name", null);
         }
         if (name == null || name.isEmpty()) {
             name = session.email != null ? session.email.split("@")[0] : "Hoka";
         }
-        ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences(prefs, Context.MODE_PRIVATE).edit()
                 .putString("self_name", name).apply();
         TLRPC.TL_user self = new TLRPC.TL_user();
         self.id = userIdFor(session.userId);
@@ -204,14 +211,15 @@ public final class HokaBridge {
         self.phone = "";
         self.status = new TLRPC.TL_userStatusOnline();
         rememberPeer(ctx, self.id, session.userId);
-        UserConfig config = UserConfig.getInstance(UserConfig.selectedAccount);
+        UserConfig config = UserConfig.getInstance(account);
         TLRPC.User current = config.getCurrentUser();
         if (current == null || current.id != self.id) {
             config.setCurrentUser(self);
             config.saveConfig(false);
-            Log.d(HokaApi.TAG, "Original Telegram UI activated for Hoka user " + self.id);
+            Log.d(HokaApi.TAG, "Original Telegram UI activated for Hoka user "
+                    + self.id + " account=" + account);
         }
-        MessagesController.getInstance(UserConfig.selectedAccount).putUser(self, true);
+        MessagesController.getInstance(account).putUser(self, true);
     }
 
     /** Restart into LaunchActivity so the original dialogs page is the root. */
@@ -327,6 +335,9 @@ public final class HokaBridge {
         user.phone = "";
         user.verified = p.optBoolean("is_verified", false);
         user.premium = p.optBoolean("is_premium", false);
+        // Premium emoji beside the name + collectible profile background,
+        // stored on the Hoka profile (status_text) so everyone sees it.
+        user.emoji_status = emojiStatusFromProfile(p.optString("status_text", ""));
         int lastSeen = parseDate(p.optString("last_seen_at", ""));
         if (self || System.currentTimeMillis() / 1000 - lastSeen < 300) {
             user.status = new TLRPC.TL_userStatusOnline();
@@ -336,6 +347,126 @@ public final class HokaBridge {
             user.status = offline;
         }
         return user;
+    }
+
+    /** Parse hoka1:emoji:<docId> / hoka1:collectible:... from status_text. */
+    public static TLRPC.EmojiStatus emojiStatusFromProfile(String statusText) {
+        try {
+            if (statusText == null || !statusText.startsWith("hoka1:")) {
+                return new TLRPC.TL_emojiStatusEmpty();
+            }
+            String[] parts = statusText.split(":", 9);
+            if ("emoji".equals(parts[1]) && parts.length >= 3) {
+                TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
+                status.document_id = Long.parseLong(parts[2]);
+                return status;
+            }
+            if ("collectible".equals(parts[1]) && parts.length >= 8) {
+                TLRPC.TL_emojiStatusCollectible status =
+                        new TLRPC.TL_emojiStatusCollectible();
+                status.collectible_id = Long.parseLong(parts[2]);
+                status.document_id = Long.parseLong(parts[3]);
+                status.pattern_document_id = status.document_id;
+                status.center_color = (int) Long.parseLong(parts[4]);
+                status.edge_color = (int) Long.parseLong(parts[5]);
+                status.pattern_color = (int) Long.parseLong(parts[6]);
+                status.text_color = (int) Long.parseLong(parts[7]);
+                status.title = parts.length >= 9 ? parts[8] : "";
+                return status;
+            }
+        } catch (Exception ignored) {}
+        return new TLRPC.TL_emojiStatusEmpty();
+    }
+
+    /** Persist emoji status / collectible background to the Hoka profile. */
+    public static void saveEmojiStatus(TLRPC.EmojiStatus status) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        String encoded = "";
+        if (status instanceof TLRPC.TL_emojiStatusCollectible) {
+            TLRPC.TL_emojiStatusCollectible c = (TLRPC.TL_emojiStatusCollectible) status;
+            encoded = "hoka1:collectible:" + c.collectible_id + ":" + c.document_id
+                    + ":" + c.center_color + ":" + c.edge_color + ":"
+                    + c.pattern_color + ":" + c.text_color + ":"
+                    + (c.title == null ? "" : c.title.replace(":", " "));
+        } else if (status instanceof TLRPC.TL_emojiStatus) {
+            encoded = "hoka1:emoji:" + ((TLRPC.TL_emojiStatus) status).document_id;
+        }
+        final String value = encoded;
+        HokaApi.ensureFreshSession(ctx, (session, err) -> {
+            if (session == null) return;
+            try {
+                HokaApi.patchProfile(session,
+                        new JSONObject().put("status_text", value),
+                        (ok, perr) -> Log.d(HokaApi.TAG,
+                                "Emoji status saved to profile: " + ok + " " + value));
+            } catch (Exception ignored) {}
+        });
+    }
+
+    /** Username availability on the Hoka server (original check UI). */
+    public static void checkUsernameAvailable(String username,
+                                              java.util.function.Consumer<Boolean> done) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) { done.accept(false); return; }
+        HokaApi.ensureFreshSession(ctx, (session, err) -> {
+            if (session == null) { done.accept(false); return; }
+            HokaApi.fetchProfiles(session, (profiles, ferr) -> {
+                boolean available = true;
+                if (profiles != null) {
+                    for (int i = 0; i < profiles.length(); i++) {
+                        JSONObject p = profiles.optJSONObject(i);
+                        if (p != null && username.equalsIgnoreCase(p.optString("username", ""))
+                                && !session.userId.equals(p.optString("id"))) {
+                            available = false;
+                            break;
+                        }
+                    }
+                }
+                final boolean result = available;
+                AndroidUtilities.runOnUIThread(() -> done.accept(result));
+            });
+        });
+    }
+
+    /** Save username to the Hoka profile; visible/searchable for everyone. */
+    public static void updateUsername(String username,
+                                      java.util.function.Consumer<Boolean> done) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) { done.accept(false); return; }
+        HokaApi.ensureFreshSession(ctx, (session, err) -> {
+            if (session == null) {
+                AndroidUtilities.runOnUIThread(() -> done.accept(false));
+                return;
+            }
+            try {
+                HokaApi.patchProfile(session,
+                        new JSONObject().put("username", username),
+                        (ok, perr) -> AndroidUtilities.runOnUIThread(() -> {
+                            if (Boolean.TRUE.equals(ok)) {
+                                try {
+                                    TLRPC.User me = UserConfig.getInstance(
+                                            UserConfig.selectedAccount).getCurrentUser();
+                                    if (me != null) {
+                                        me.username = username;
+                                        MessagesController.getInstance(
+                                                UserConfig.selectedAccount).putUser(me, true);
+                                    }
+                                    NotificationCenter.getInstance(
+                                            UserConfig.selectedAccount).postNotificationName(
+                                            NotificationCenter.updateInterfaces);
+                                } catch (Exception ignored) {}
+                                syncNow(ctx);
+                            } else {
+                                Toast.makeText(ctx, "تعذر حفظ اسم المستخدم: " + perr,
+                                        Toast.LENGTH_LONG).show();
+                            }
+                            done.accept(Boolean.TRUE.equals(ok));
+                        }));
+            } catch (Exception e) {
+                AndroidUtilities.runOnUIThread(() -> done.accept(false));
+            }
+        });
     }
 
     private static int parseDate(String iso) {
@@ -1024,6 +1155,15 @@ public final class HokaBridge {
                     sticker.alt = caption;
                     doc.attributes.add(sticker);
                 }
+                if ("gif".equals(kind)) {
+                    doc.attributes.add(new TLRPC.TL_documentAttributeAnimated());
+                    TLRPC.TL_documentAttributeVideo video =
+                            new TLRPC.TL_documentAttributeVideo();
+                    video.w = w > 0 ? w : 320;
+                    video.h = h > 0 ? h : 240;
+                    video.supports_streaming = true;
+                    doc.attributes.add(video);
+                }
                 if ("voice".equals(kind) || "audio".equals(kind)) {
                     TLRPC.TL_documentAttributeAudio audio = new TLRPC.TL_documentAttributeAudio();
                     audio.voice = "voice".equals(kind);
@@ -1141,9 +1281,23 @@ public final class HokaBridge {
                 byte[] data = java.nio.file.Files.readAllBytes(file.toPath());
                 String name = file.getName().replace(":", "_").replace("\n", "_");
                 String safeLabel = label == null ? "" : label.replace("\n", " ");
-                String body = MEDIA_PREFIX + "sticker:image/webp:" + name
-                        + ":512x512:0\n" + safeLabel + "\n"
-                        + Base64.encodeToString(data, Base64.NO_WRAP);
+                boolean isGif = document.mime_type != null
+                        && (document.mime_type.startsWith("video/")
+                        || "image/gif".equals(document.mime_type));
+                int gw = 512, gh = 512;
+                for (TLRPC.DocumentAttribute attr : document.attributes) {
+                    if (attr instanceof TLRPC.TL_documentAttributeVideo) {
+                        gw = ((TLRPC.TL_documentAttributeVideo) attr).w;
+                        gh = ((TLRPC.TL_documentAttributeVideo) attr).h;
+                    }
+                }
+                String body = isGif
+                        ? MEDIA_PREFIX + "gif:" + document.mime_type + ":" + name
+                                + ":" + gw + "x" + gh + ":0\n" + safeLabel + "\n"
+                                + Base64.encodeToString(data, Base64.NO_WRAP)
+                        : MEDIA_PREFIX + "sticker:image/webp:" + name
+                                + ":512x512:0\n" + safeLabel + "\n"
+                                + Base64.encodeToString(data, Base64.NO_WRAP);
                 AndroidUtilities.runOnUIThread(() ->
                         sendFromOriginalChat(peer, body, replyTo));
             } catch (Exception e) {
