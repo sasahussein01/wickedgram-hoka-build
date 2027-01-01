@@ -33,7 +33,9 @@ import java.util.concurrent.Executors;
 public final class HokaApi {
     public static final String TAG = "HokaSupabase";
     private static String prefsName() {
-        int acc = org.telegram.messenger.UserConfig.selectedAccount;
+        return prefsNameFor(org.telegram.messenger.UserConfig.selectedAccount);
+    }
+    public static String prefsNameFor(int acc) {
         return acc == 0 ? "hoka_session" : "hoka_session_" + acc;
     }
     public static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -78,6 +80,33 @@ public final class HokaApi {
 
     public static void clearSession(Context ctx) {
         ctx.getSharedPreferences(prefsName(), Context.MODE_PRIVATE).edit().clear().apply();
+    }
+
+    /** Multi-account: save/load a session in a specific account slot,
+     *  not whichever account is currently selected (v9 bug: adding a
+     *  second account overwrote the first and never showed/switchable). */
+    public static void saveSessionForAccount(Context ctx, Session s, int account) {
+        ctx.getSharedPreferences(prefsNameFor(account), Context.MODE_PRIVATE).edit()
+                .putString("access_token", s.accessToken)
+                .putString("refresh_token", s.refreshToken)
+                .putString("user_id", s.userId)
+                .putString("email", s.email)
+                .putLong("expires_at", s.expiresAtMs)
+                .apply();
+    }
+
+    public static Session loadSessionForAccount(Context ctx, int account) {
+        SharedPreferences p = ctx.getSharedPreferences(prefsNameFor(account),
+                Context.MODE_PRIVATE);
+        String at = p.getString("access_token", null);
+        if (at == null) return null;
+        Session s = new Session();
+        s.accessToken = at;
+        s.refreshToken = p.getString("refresh_token", null);
+        s.userId = p.getString("user_id", null);
+        s.email = p.getString("email", null);
+        s.expiresAtMs = p.getLong("expires_at", 0);
+        return s;
     }
 
     private static Session sessionFromJson(JSONObject d) throws Exception {
