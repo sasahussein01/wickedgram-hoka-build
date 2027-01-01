@@ -158,7 +158,7 @@ index 7587bd26e..eff04059c 100644
          final boolean scheduled = mode == ChatActivity.MODE_SCHEDULED;
          final boolean quickReplies = mode == ChatActivity.MODE_QUICK_REPLIES;
          final boolean welcomeMessages = mode == ChatActivity.MODE_WELCOME_MESSAGES;
-@@ -12708,6 +12714,12 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -12708,6 +12714,14 @@ public class MessagesController extends BaseController implements NotificationCe
      }
  
      public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
@@ -167,6 +167,8 @@ index 7587bd26e..eff04059c 100644
 +            // Supabase, never from Telegram servers. (A network load would
 +            // also leave loadingDialogs stuck on the blocked MTProto error.)
 +            fromCache = true;
++            dialogsEndReached.put(folderId, true);
++            serverDialogsEndReached.put(folderId, true);
 +        }
          if (loadingDialogs.get(folderId) || resetingDialogs) {
              return;
@@ -283,7 +285,7 @@ index e3a56fca3..4f819be67 100644
          return native_getTimeDifference(currentAccount);
      }
  
-@@ -483,12 +493,26 @@ public class ConnectionsManager extends BaseController {
+@@ -483,12 +493,24 @@ public class ConnectionsManager extends BaseController {
      }
  
      public int sendRequestSync(final TLObject object, final RequestDelegate onComplete, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
@@ -296,8 +298,6 @@ index e3a56fca3..4f819be67 100644
      public int sendRequest(final TLObject object, final RequestDelegate onComplete, final RequestDelegateTimestamp onCompleteTimestamp, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
 +        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
 +            // Hoka build: MTProto requests are never sent to Telegram.
-+            android.util.Log.d("HokaSupabase", "MTProto sendRequest blocked (Hoka mode): "
-+                    + (object != null ? object.getClass().getSimpleName() : "null"));
 +            Utilities.stageQueue.postRunnable(() -> {
 +                TLRPC.TL_error error = new TLRPC.TL_error();
 +                error.code = -1000;
