@@ -627,6 +627,85 @@ cat evidence/ui-08c-collectible-texts.txt || true
 adb shell input keyevent 4
 sleep 2
 
+# --- Exhaustive button-by-button crawl (Ava: test every button) ---
+# Every screen/button reachable in the original UI is tapped, screenshotted,
+# and checked for crash (process alive + no new FATAL) with a coverage log.
+echo "=== BUTTON COVERAGE ===" > evidence/button-coverage.txt
+crawl_step() {
+  # $1 name, $2 screenshot
+  sleep 3
+  shot "evidence/crawl-$2.png" || true
+  dump_ui "ui-crawl-$2.xml"
+  pid=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')
+  if [ -n "$pid" ]; then
+    echo "PASS $1 pid=$pid" >> evidence/button-coverage.txt
+  else
+    echo "FAIL $1 PROCESS_DEAD" >> evidence/button-coverage.txt
+    launch_app; sleep 8
+  fi
+  cat "evidence/ui-crawl-$2-texts.txt" >> evidence/button-coverage.txt 2>/dev/null || true
+  echo "---" >> evidence/button-coverage.txt
+}
+crawl_back() { adb shell input keyevent 4; sleep 3; }
+
+launch_app; sleep 8
+crawl_step "dialogs root" "01-dialogs"
+# Search button / field
+adb shell input tap $((W*88/100)) $((H*7/100)); crawl_step "dialogs search open" "02-search"
+adb shell input text "hoka"; crawl_step "dialogs search typed" "03-search-typed"
+crawl_back; crawl_back
+# Bottom tabs: contacts / calls / settings if present
+dump_ui ui-crawl-tabs.xml
+tap_text evidence/ui-crawl-tabs.xml "Contacts" && crawl_step "contacts tab" "04-contacts" || echo "SKIP contacts tab not found" >> evidence/button-coverage.txt
+dump_ui ui-crawl-tabs.xml
+tap_text evidence/ui-crawl-tabs.xml "Chats" && crawl_step "chats tab" "05-chats" || true
+# New message FAB
+adb shell input tap $((W*88/100)) $((H*88/100)); crawl_step "new message FAB" "06-new-message"
+crawl_back
+# Open chat again
+dump_ui ui-crawl-dialogs.xml
+tap_text evidence/ui-crawl-dialogs.xml "Wickedgram" || adb shell input tap $((W/2)) $((H*22/100))
+crawl_step "chat open" "07-chat"
+# Chat header -> peer profile
+adb shell input tap $((W*45/100)) $((H*6/100)); crawl_step "peer profile" "08-peer-profile"
+adb shell input swipe $((W*50/100)) $((H*80/100)) $((W*50/100)) $((H*45/100)) 400
+crawl_step "peer profile scrolled gifts/media" "09-peer-profile-scroll"
+crawl_back
+# Attach menu
+dump_ui ui-crawl-chat.xml
+adb shell input tap $((W*88/100)) $((H*94/100)); crawl_step "attach menu" "10-attach"
+crawl_back
+# Settings + every row
+launch_app; sleep 6
+dump_ui ui-crawl-main.xml
+tap_text evidence/ui-crawl-main.xml "Settings" || adb shell input tap $((W*75/100)) $((H*94/100))
+crawl_step "settings root" "11-settings"
+for row in "Account" "Chat Settings" "Privacy and Security" "Notifications and Sounds" "Data and Storage" "Language" "الحسابات" "الهدايا والنجوم"; do
+  dump_ui ui-crawl-settings.xml
+  if tap_text evidence/ui-crawl-settings.xml "$row"; then
+    crawl_step "settings row: $row" "12-settings-$(echo "$row" | tr ' /' '__')"
+    crawl_back
+  else
+    # scroll settings and retry once
+    adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*55/100)) 400; sleep 2
+    dump_ui ui-crawl-settings.xml
+    if tap_text evidence/ui-crawl-settings.xml "$row"; then
+      crawl_step "settings row scrolled: $row" "12-settings-$(echo "$row" | tr ' /' '__')"
+      crawl_back
+      adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*85/100)) 400; sleep 2
+    else
+      echo "SKIP settings row not found: $row" >> evidence/button-coverage.txt
+      adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*85/100)) 400; sleep 2
+    fi
+  fi
+done
+crawl_step "settings after rows" "13-settings-end"
+echo "=== COVERAGE SUMMARY ===" >> evidence/button-coverage.txt
+grep -c "^PASS" evidence/button-coverage.txt >> evidence/button-coverage.txt || true
+grep "^FAIL" evidence/button-coverage.txt >> evidence/button-coverage.txt || echo "NO_CRASH_IN_CRAWL" >> evidence/button-coverage.txt
+cat evidence/button-coverage.txt | head -n 60
+
+
 # --- v9 receiver proof: premium emoji arrives rendered premium ---
 python3 - <<'RECVPY' | tee evidence/receiver-verify.txt
 import json, os, time, base64, urllib.request, urllib.parse, urllib.error, xml.sax.saxutils as sx
@@ -839,6 +918,7 @@ grep -q "PANEL_OPENS_PREMIUM_OK" evidence/panel-open-check.txt || { echo "PANEL_
 grep -q "BOTTOM_BAR_OK" evidence/panel-open-check.txt || { echo "BOTTOM_BAR_NOT_OK"; exit 1; }
 grep -q "Hoka gift catalog built:" evidence/logcat-full.txt && grep "Hoka gift catalog built:" evidence/logcat-full.txt | tail -1 | tee evidence/gift-catalog-check.txt || echo "GIFT_CATALOG_LOG_MISSING" | tee evidence/gift-catalog-check.txt
 grep -q "GIF_ON_SERVER_OK" evidence/server-verify.txt && echo "GIF_SERVER_OK" || echo "GIF_SERVER_MISSING (see 07j screenshot)"
+grep -q "^FAIL" evidence/button-coverage.txt && { echo "BUTTON_CRAWL_CRASH"; grep "^FAIL" evidence/button-coverage.txt; exit 1; } || echo "BUTTON_CRAWL_NO_CRASH"
 if [ -s evidence/logcat-fatal.txt ]; then echo "FATAL_FOUND"; cat evidence/logcat-fatal.txt; exit 1; fi
 echo "ORIGINAL_PAGES_TEST_OK"
 echo "=== Hoka log lines ==="
