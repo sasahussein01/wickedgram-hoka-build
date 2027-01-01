@@ -752,6 +752,17 @@ def launch_nft(src):
             TL_stars.getUniqueStarGift req = new TL_stars.getUniqueStarGift();""",
         "nft link on Hoka")
 patch("org/telegram/ui/LaunchActivity.java", launch_nft, "nft link")
+
+# 23) Premium features unlocked on Hoka server (premium emoji panel etc.);
+# no fake payment: features run locally/on her server.
+def premium_hoka(src):
+    return must_replace(src, """    public boolean isPremium() {
+        TLRPC.User user = currentUser;""",
+        """    public boolean isPremium() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) return true;
+        TLRPC.User user = currentUser;""", "premium on Hoka")
+patch("org/telegram/messenger/UserConfig.java", premium_hoka, "premium")
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
