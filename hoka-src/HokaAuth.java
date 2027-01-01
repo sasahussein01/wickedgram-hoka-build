@@ -165,7 +165,7 @@ public final class HokaAuth {
      * relaunch), just sync in place instead of restarting.
      */
     public static void goToOriginalDialogs(Activity activity, HokaApi.Session session, String displayName) {
-        boolean wasActivated = org.telegram.messenger.UserConfig.getInstance(0).isClientActivated();
+        boolean wasActivated = org.telegram.messenger.UserConfig.getInstance(org.telegram.messenger.UserConfig.selectedAccount).isClientActivated();
         HokaBridge.activateTelegramUser(activity, session, displayName);
         HokaBridge.startSync(activity);
         boolean alreadyActivated = wasActivated && activity instanceof LaunchActivity
