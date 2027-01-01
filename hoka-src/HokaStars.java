@@ -89,7 +89,7 @@ public class HokaStars {
     private static void showBannedNotice() {
         Context ctx = ApplicationLoader.applicationContext;
         if (ctx == null) return;
-        SharedPreferences prefs = ctx.getSharedPreferences("hoka_stars", Context.MODE_PRIVATE);
+        SharedPreferences prefs = ctx.getSharedPreferences(org.telegram.messenger.UserConfig.selectedAccount == 0 ? "hoka_stars" : "hoka_stars_" + org.telegram.messenger.UserConfig.selectedAccount, Context.MODE_PRIVATE);
         long last = prefs.getLong("ban_notice_at", 0);
         if (System.currentTimeMillis() - last < 10 * 60_000L) return;
         prefs.edit().putLong("ban_notice_at", System.currentTimeMillis()).apply();
