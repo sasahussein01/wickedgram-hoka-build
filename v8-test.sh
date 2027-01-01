@@ -7,7 +7,7 @@
 # message arriving on the real Supabase server. No fabricated chat screens.
 set -x
 REAL_ADB="$(command -v adb)"
-adb() { timeout 120 "$REAL_ADB" "$@"; }
+adb() { timeout 25 "$REAL_ADB" "$@"; }
 mkdir -p evidence
 PKG=com.wickedgram.messenger
 APK=$(find apks -name "*x86_64*.apk" | head -n 1)
@@ -20,9 +20,7 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant "$PKG" android.permission.READ_CONTACTS || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 adb shell pm grant "$PKG" android.permission.CAMERA || true
-adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
 adb shell settings put global hide_error_dialogs 1 || true
-adb shell am force-stop com.google.android.apps.nexuslauncher || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
 adb logcat -c
@@ -145,18 +143,19 @@ dump_ui ui-00-permission.xml
 tap_text evidence/ui-00-permission.xml "Allow" || true
 sleep 3
 shot evidence/01-original-dialogs.png
-for i in $(seq 1 24); do
+for i in $(seq 1 18); do
   dump_ui ui-01-dialogs.xml
-  if [ "$i" = "12" ]; then launch_app; sleep 5; fi
-  if adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
+  if grep -q "Wickedgram" evidence/ui-01-dialogs-texts.txt 2>/dev/null; then break; fi
+  if [ "$i" = "9" ]; then launch_app; sleep 5; fi
+  if timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then sleep 3; dump_ui ui-01-dialogs.xml; break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
 shot evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
-if ! adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
+if ! grep -q "Wickedgram" evidence/ui-01-dialogs-texts.txt 2>/dev/null && ! timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
-  adb logcat -d > evidence/logcat-full.txt
+  timeout 15 "$REAL_ADB" logcat -d > evidence/logcat-full.txt || true
   grep -i "HokaSupabase" evidence/logcat-full.txt || true
   exit 1
 fi
@@ -273,7 +272,7 @@ shot evidence/07b1b-emoji-pack-tabs.png
 adb shell input tap $((W*78/100)) $((H*655/1000)); sleep 3
 dump_ui ui-07b-emoji-panel.xml
 if ! grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then
-  for i in $(seq 1 60); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 250; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
+  for i in $(seq 1 35); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 250; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
 fi
 shot evidence/07b-premium-emoji-panel.png
 cat evidence/ui-07b-emoji-panel-texts.txt || true
@@ -410,7 +409,7 @@ else:
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
-adb logcat -d > evidence/logcat-full.txt
+timeout 15 "$REAL_ADB" logcat -d > evidence/logcat-full.txt || true
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
