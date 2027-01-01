@@ -174,7 +174,7 @@ patch("org/telegram/ui/PrivacySettingsActivity.java", privacy, "privacy rows")
 #    hours, location, AI, add account, now playing).
 def userinfo(src):
     hide = ["BUTTON_CHANNEL", "BUTTON_HOURS", "BUTTON_LOCATION", "BUTTON_AI",
-            "BUTTON_ADD_ACCOUNT", "INFO_BIRTHDAY", "BUTTON_NOW_PLAYING",
+            "INFO_BIRTHDAY", "BUTTON_NOW_PLAYING",
             "INFO_PHONE", "INFO_USERNAME"]
     lines = []
     removed = 0
