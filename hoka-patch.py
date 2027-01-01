@@ -117,6 +117,27 @@ def media(src):
         loadDate[type] = (int) (System.currentTimeMillis() / 1000);
         getNotificationCenter().postNotificationName(NotificationCenter.stickersDidLoad, type, true);
     }""", "checkStickers local packs")
+    src = must_replace(src, """    public void loadRecents(int type, boolean gif, boolean cache, boolean force) {
+        if (gif) {""",
+        """    public void loadRecents(int type, boolean gif, boolean cache, boolean force) {
+        if (gif && org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: bundled GIF pack in the ORIGINAL GIF tab.
+            if (loadingRecentGifs) return;
+            loadingRecentGifs = true;
+            new Thread(() -> {
+                java.util.ArrayList<TLRPC.Document> gifs =
+                        org.telegram.messenger.hoka.HokaStickers.buildGifDocuments();
+                org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+                    recentGifs = gifs;
+                    loadingRecentGifs = false;
+                    recentGifsLoaded = true;
+                    getNotificationCenter().postNotificationName(
+                            NotificationCenter.recentDocumentsDidLoad, true, type);
+                });
+            }, "hoka-gifs").start();
+            return;
+        }
+        if (gif) {""", "gif tab local pack")
     src = must_replace(src, """    public void checkFeaturedStickers() {""",
                        """    public void checkFeaturedStickers() {
         // Hoka: no Telegram featured sets; bundled packs only.
@@ -174,7 +195,7 @@ patch("org/telegram/ui/PrivacySettingsActivity.java", privacy, "privacy rows")
 def userinfo(src):
     hide = ["BUTTON_CHANNEL", "BUTTON_HOURS", "BUTTON_LOCATION", "BUTTON_AI",
             "INFO_BIRTHDAY", "BUTTON_NOW_PLAYING",
-            "INFO_PHONE", "INFO_USERNAME"]
+            "INFO_PHONE"]
     lines = []
     removed = 0
     for line in src.split("\n"):
@@ -262,7 +283,7 @@ def base_fragment(src):
                 case "PrivacyControlActivity": case "PrivacyUsersActivity":
                 case "TwoStepVerificationActivity":
                 case "TwoStepVerificationSetupActivity":
-                case "PassportActivity": case "ChangeUsernameActivity":
+                case "PassportActivity":
                 case "CallLogActivity": case "GroupCallActivity":
                 case "ProxyListActivity": case "ProxySettingsActivity":
                 case "FeaturedStickersActivity": case "ArchivedStickersActivity":
@@ -343,6 +364,7 @@ def settings_hoka_rows(src):
         return src
     rows = anchor + """
         items.add(SettingCell.Factory.of(29, 0xFF8774E1, 0xFF6C5CE7, R.drawable.settings_gift, "الهدايا والنجوم ⭐", "رصيدك وهداياك على سيرفر Hoka"));
+        items.add(SettingCell.Factory.of(30, 0xFF2AABEE, 0xFF229ED9, R.drawable.settings_account, "الحسابات", "إضافة حساب والتبديل بين الحسابات"));
         if (org.telegram.messenger.hoka.HokaStars.isAdminAccount(
                 org.telegram.messenger.ApplicationLoader.applicationContext)) {
             items.add(SettingCell.Factory.of(28, 0xFF2AABEE, 0xFF229ED9, R.drawable.settings_premium, "المطور ⭐", "لوحة تحكم Hoka الخاصة بك"));
@@ -351,6 +373,9 @@ def settings_hoka_rows(src):
     src = must_replace(src, "            case 1:",
         """            case 28:
                 presentSettingFragment(new org.telegram.messenger.hoka.HokaDeveloperActivity());
+                break;
+            case 30:
+                presentSettingFragment(new org.telegram.ui.UserInfoActivity());
                 break;
             case 29:
                 org.telegram.ui.Gifts.GiftSheet hokaGiftSheet =
@@ -379,6 +404,14 @@ def gift_buy_profile(src):
             }
             org.telegram.messenger.hoka.HokaStars.sendGift(receiver, slug,
                     text != null ? text.text : null, anonymous, (ok, msg) -> {
+                        if (ok && text != null && text.entities != null
+                                && !text.entities.isEmpty() && dialogId > 0) {
+                            // Gift message with premium emoji: companion chat
+                            // message so the premium emoji renders for the
+                            // receiver exactly as sent (b64 payload).
+                            org.telegram.messenger.hoka.HokaBridge.sendTextOrEmoji(
+                                    dialogId, text.text, text.entities, null);
+                        }
                         if (whenDone != null) whenDone.run(ok, ok ? null : msg);
                     });
             return;
@@ -1118,3 +1151,74 @@ if core:
     print("CORE PATCH FAILURES:", core)
     sys.exit(1)
 print("hoka-patch.py done")
+
+
+# 26) Username edit/check on Hoka server in the ORIGINAL ChangeUsername UI.
+def change_username(src):
+    src = must_replace(src, """            checkRunnable = () -> {
+                TL_account.checkUsername req = new TL_account.checkUsername();""",
+        """            checkRunnable = () -> {
+                if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+                    org.telegram.messenger.hoka.HokaBridge.checkUsernameAvailable(nameFinal, available -> {
+                        checkReqId = 0;
+                        if (lastCheckName != null && lastCheckName.equals(nameFinal)) {
+                            if (statusTextView != null) {
+                                statusTextView.setText(available
+                                        ? LocaleController.formatString("UsernameAvailable", R.string.UsernameAvailable, nameFinal)
+                                        : LocaleController.getString(R.string.UsernameInUse));
+                                statusTextView.setTag(available ? Theme.key_windowBackgroundWhiteGreenText : Theme.key_text_RedRegular);
+                                ThemeBind.textColor(statusTextView, available ? Theme.key_windowBackgroundWhiteGreenText : Theme.key_text_RedRegular);
+                                if (helpCell != null) helpCell.update();
+                            }
+                            lastNameAvailable = available;
+                        }
+                    });
+                    return;
+                }
+                TL_account.checkUsername req = new TL_account.checkUsername();""",
+        "username check on Hoka")
+    src = must_replace(src, """        final AlertDialog progressDialog = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+
+        final TL_account.updateUsername req = new TL_account.updateUsername();""",
+        """        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: username lives on her Supabase profile, searchable by all.
+            org.telegram.messenger.hoka.HokaBridge.updateUsername(username, ok -> {
+                if (ok) {
+                    finishFragment();
+                } else {
+                    shakeIfOff();
+                }
+            });
+            return;
+        }
+        final AlertDialog progressDialog = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+
+        final TL_account.updateUsername req = new TL_account.updateUsername();""",
+        "username save on Hoka")
+    return src
+patch("org/telegram/ui/ChangeUsernameActivity.java", change_username, "username Hoka")
+
+
+# 27) Emoji status (premium emoji beside name) + collectible profile
+# background persisted to the Hoka profile, visible to everyone.
+def emoji_status_hoka(src):
+    return must_replace(src, """    public void updateEmojiStatus(long dialogId, TLRPC.EmojiStatus newStatus, TL_stars.StarGift gift) {
+        final boolean myself = dialogId == 0 || dialogId == getUserConfig().getClientUserId();""",
+        """    public void updateEmojiStatus(long dialogId, TLRPC.EmojiStatus newStatus, TL_stars.StarGift gift) {
+        final boolean myself = dialogId == 0 || dialogId == getUserConfig().getClientUserId();
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && myself) {
+            TLRPC.EmojiStatus resolved = newStatus;
+            if (resolved instanceof TLRPC.TL_inputEmojiStatusCollectible && gift instanceof TL_stars.TL_starGiftUnique) {
+                resolved = emojiStatusCollectibleFromGift((TL_stars.TL_starGiftUnique) gift);
+            }
+            TLRPC.User user = getUserConfig().getCurrentUser();
+            if (user != null) {
+                user.emoji_status = resolved;
+                getNotificationCenter().postNotificationName(NotificationCenter.userEmojiStatusUpdated, user);
+            }
+            getMessagesController().updateEmojiStatusUntilUpdate(dialogId, resolved);
+            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_EMOJI_STATUS);
+            org.telegram.messenger.hoka.HokaBridge.saveEmojiStatus(resolved);
+            return;
+        }""", "emoji status on Hoka")
+patch("org/telegram/messenger/MessagesController.java", emoji_status_hoka, "emoji status Hoka")
