@@ -466,6 +466,10 @@ def paid_reaction(src):
                 org.telegram.messenger.hoka.HokaStars.starReaction(
                         String.valueOf(message.did) + ":" + message.mid,
                         receiver, sentAmount, showInTop, (ok, msg) -> {
+                            if (ok) {
+                                org.telegram.messenger.hoka.HokaBridge.savePaidReaction(
+                                        message.did, message.mid, sentAmount);
+                            }
                             if (!ok) {
                                 if (messageObject != null) {
                                     messageObject.addPaidReactions((int) -sentAmount, wasChosen, getPeerId());
@@ -754,11 +758,20 @@ def launch_nft(src):
         """        } else if (uniqueGiftSlug != null && org.telegram.messenger.hoka.HokaConfig.ENABLED) {
             TL_stars.TL_starGiftUnique hokaGift =
                     org.telegram.messenger.hoka.HokaGiftCatalog.collectibleBySlug(uniqueGiftSlug);
+            android.util.Log.d("HokaSupabase", "Hoka nft link slug=" + uniqueGiftSlug
+                    + " gift=" + (hokaGift != null ? hokaGift.slug : "null"));
             if (hokaGift != null) {
                 final StarGiftSheet sheet = new StarGiftSheet(this, intentAccount, 0, null)
                         .set(uniqueGiftSlug, hokaGift, null);
                 BaseFragment lastFragment = getSafeLastFragment();
+                android.util.Log.d("HokaSupabase", "Hoka nft sheet show lastFragment="
+                        + (lastFragment != null
+                                ? lastFragment.getClass().getSimpleName() : "null"));
                 if (lastFragment != null) lastFragment.showDialog(sheet); else sheet.show();
+            } else {
+                android.widget.Toast.makeText(this,
+                        "الهدية غير موجودة على سيرفر Hoka: " + uniqueGiftSlug,
+                        android.widget.Toast.LENGTH_LONG).show();
             }
         } else if (uniqueGiftSlug != null) {
             TL_stars.getUniqueStarGift req = new TL_stars.getUniqueStarGift();""",
@@ -801,6 +814,138 @@ def pin_pack_tabs(src):
         if (list == null) {""", "pin emoji pack tabs")
     return src
 patch("org/telegram/ui/Components/EmojiView.java", pin_pack_tabs, "pin pack tabs")
+
+
+# 25) Local available reactions: MTProto getAvailableReactions is blocked
+# in Hoka mode, so the original long-press reactions bar was empty and
+# ChatActivity hid it entirely (!availableReacts.isEmpty() gate).
+def local_reactions(src):
+    src = must_replace(src, """    public List<TLRPC.TL_availableReaction> getReactionsList() {
+        return reactionsList;
+    }""", """    public List<TLRPC.TL_availableReaction> getReactionsList() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && reactionsList.isEmpty()) {
+            hokaInstallReactions();
+        }
+        return reactionsList;
+    }
+
+    /** Hoka: bundled reaction list for the original reactions bar. */
+    public void hokaInstallReactions() {
+        if (!reactionsList.isEmpty()) return;
+        java.util.ArrayList<TLRPC.TL_availableReaction> local =
+                org.telegram.messenger.hoka.HokaStickers.buildReactions();
+        reactionsList.clear();
+        reactionsMap.clear();
+        enabledReactionsList.clear();
+        reactionsList.addAll(local);
+        for (int i = 0; i < reactionsList.size(); i++) {
+            reactionsList.get(i).positionInList = i;
+            reactionsMap.put(reactionsList.get(i).reaction, reactionsList.get(i));
+            enabledReactionsList.add(reactionsList.get(i));
+        }
+        isLoadingReactions = false;
+        android.util.Log.d("HokaSupabase",
+                "Hoka local reactions installed: " + reactionsList.size());
+        NotificationCenter.getGlobalInstance()
+                .postNotificationName(NotificationCenter.reactionsDidLoad);
+    }""", "local reactions list")
+    src = must_replace(src, """    public void loadReactions(boolean cache, Integer lastHash) {
+        isLoadingReactions = true;""", """    public void loadReactions(boolean cache, Integer lastHash) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            hokaInstallReactions();
+            return;
+        }
+        isLoadingReactions = true;""", "loadReactions local")
+    src = must_replace(src, """    public List<TLRPC.TL_availableReaction> getEnabledReactionsList() {
+        return enabledReactionsList;
+    }""", """    public List<TLRPC.TL_availableReaction> getEnabledReactionsList() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED
+                && enabledReactionsList.isEmpty()) {
+            hokaInstallReactions();
+        }
+        return enabledReactionsList;
+    }""", "enabled reactions local")
+    src = must_replace(src, """    public HashMap<String, TLRPC.TL_availableReaction> getReactionsMap() {
+        return reactionsMap;
+    }""", """    public HashMap<String, TLRPC.TL_availableReaction> getReactionsMap() {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED && reactionsMap.isEmpty()) {
+            hokaInstallReactions();
+        }
+        return reactionsMap;
+    }""", "reactions map local")
+    return src
+patch("org/telegram/messenger/MediaDataController.java", local_reactions, "local reactions")
+
+
+# 26) Star entry in the original reactions bar for Hoka chats (paid
+# reactions are channel-only upstream) + emoji-glyph fallback icon when
+# a local reaction has no server animation documents.
+def star_bar(src):
+    src = src.replace(
+        "if (reactionsChat != null && reactionsChat.paid_reactions_available) {",
+        "if (reactionsChat != null && reactionsChat.paid_reactions_available"
+        " || org.telegram.messenger.hoka.HokaConfig.ENABLED && type == TYPE_DEFAULT) {")
+    src = must_replace(src, """        } else {
+            allReactionsAvailable = true;
+            fillRecentReactionsList(visibleReactions);
+        }""", """        } else {
+            allReactionsAvailable = true;
+            if (org.telegram.messenger.hoka.HokaConfig.ENABLED
+                    && type == TYPE_DEFAULT) {
+                // Hoka: star reaction first in the original bar; stars
+                // move on her Supabase ledger (PendingPaidReactions).
+                hasStar = true;
+                visibleReactions.add(
+                        ReactionsLayoutInBubble.VisibleReaction.asStar());
+            }
+            fillRecentReactionsList(visibleReactions);
+        }""", "star in DM reactions bar")
+    src = must_replace(src, """                TLRPC.TL_availableReaction defaultReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(currentReaction.emojicon);
+                if (defaultReaction != null) {""", """                TLRPC.TL_availableReaction defaultReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(currentReaction.emojicon);
+                if (defaultReaction != null && defaultReaction.select_animation == null) {
+                    // Hoka local reaction: original Emoji glyph drawable.
+                    enterImageView.getImageReceiver().setImageBitmap(Emoji.getEmojiDrawable(currentReaction.emojicon));
+                    loopImageView.getImageReceiver().setImageBitmap(Emoji.getEmojiDrawable(currentReaction.emojicon));
+                } else if (defaultReaction != null) {""", "reaction glyph fallback")
+    return src
+patch("org/telegram/ui/Components/ReactionsContainerLayout.java", star_bar, "star bar")
+
+
+# 27) Bubble reaction badge glyph fallback for local reactions.
+def bubble_reaction(src):
+    return must_replace(src, """                    TLRPC.TL_availableReaction r = MediaDataController.getInstance(currentAccount).getReactionsMap().get(visibleReaction.emojicon);
+                    if (r != null) {""", """                    TLRPC.TL_availableReaction r = MediaDataController.getInstance(currentAccount).getReactionsMap().get(visibleReaction.emojicon);
+                    if (r != null && r.center_icon == null) {
+                        imageReceiver.setImageBitmap(Emoji.getEmojiDrawable(visibleReaction.emojicon));
+                    } else if (r != null) {""", "bubble reaction glyph")
+patch("org/telegram/ui/Components/Reactions/ReactionsLayoutInBubble.java",
+      bubble_reaction, "bubble reaction")
+
+
+# 28) Normal reaction choice persists locally (MTProto sendReaction is
+# blocked; the optimistic UI choice must survive sync rebuilds).
+def send_reaction_local(src):
+    return must_replace(src, """        getConnectionsManager().sendRequest(req, (response, error) -> {
+            if (response != null) {
+                getMessagesController().processUpdates((TLRPC.Updates) response, false);""", """        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            java.util.ArrayList<String> chosen = new java.util.ArrayList<>();
+            if (visibleReactions != null) {
+                for (ReactionsLayoutInBubble.VisibleReaction vr : visibleReactions) {
+                    if (vr != null && vr.emojicon != null) chosen.add(vr.emojicon);
+                }
+            }
+            org.telegram.messenger.hoka.HokaBridge.saveLocalReactions(
+                    messageObject.getDialogId(), messageObject.getId(), chosen);
+            if (callback != null) {
+                AndroidUtilities.runOnUIThread(callback);
+            }
+            return;
+        }
+        getConnectionsManager().sendRequest(req, (response, error) -> {
+            if (response != null) {
+                getMessagesController().processUpdates((TLRPC.Updates) response, false);""", "sendReaction local")
+patch("org/telegram/messenger/SendMessagesHelper.java", send_reaction_local,
+      "send reaction local")
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
