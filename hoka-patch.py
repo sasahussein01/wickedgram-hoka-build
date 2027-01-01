@@ -694,16 +694,16 @@ patch("org/telegram/ui/Gifts/ResaleGiftsFragment.java", resale_list_hoka, "resal
 # dialogs, a spinner in chat, and hundreds of blocked requests.
 def dialogs_history_hoka(src):
     src = must_replace(src,
-        """    public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
-        if (loadingDialogs.get(folderId) || resetingDialogs) {""",
-        """    public void loadDialogs(final int folderId, int offset, int count, boolean fromCache, Runnable onEmptyCallback) {
-        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+        """        loadingDialogs.put(folderId, true);
+        getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);""",
+        """        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
             dialogsEndReached.put(folderId, true);
             serverDialogsEndReached.put(folderId, true);
             dialogsLoaded = true;
             fromCache = true;
         }
-        if (loadingDialogs.get(folderId) || resetingDialogs) {""",
+        loadingDialogs.put(folderId, true);
+        getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);""",
         "dialogs from cache Hoka")
     src = must_replace(src,
         "&& (fromCache || DialogObject.isEncryptedDialog(dialogId))) {",
