@@ -804,6 +804,7 @@ public final class HokaBridge {
         doc.date = date;
         doc.mime_type = mime;
         doc.size = file.length();
+        doc.dc_id = 2;
         doc.localPath = file.getAbsolutePath();
         TLRPC.TL_documentAttributeCustomEmoji emoji =
                 new TLRPC.TL_documentAttributeCustomEmoji();
@@ -811,15 +812,13 @@ public final class HokaBridge {
         emoji.free = true;
         emoji.stickerset = new TLRPC.TL_inputStickerSetEmpty();
         doc.attributes.add(emoji);
-        try {
-            java.io.File attach = org.telegram.messenger.FileLoader.getInstance(0)
-                    .getPathToAttach(doc);
-            if (attach != null && !attach.exists()) {
-                java.io.File parent = attach.getParentFile();
-                if (parent != null && !parent.exists()) parent.mkdirs();
-                java.nio.file.Files.copy(file.toPath(), attach.toPath());
-            }
-        } catch (Exception ignored) {}
+        TLRPC.TL_documentAttributeImageSize img =
+                new TLRPC.TL_documentAttributeImageSize();
+        img.w = 512; img.h = 512;
+        doc.attributes.add(img);
+        // Same loader-location copies that made the panel render; without
+        // dc_id/thumbs/MEDIA-dir files the sent message emoji was invisible.
+        HokaStickers.copyToAttach(doc, file);
         return doc;
     }
 
@@ -898,20 +897,8 @@ public final class HokaBridge {
             if ("emoji".equals(kind)) {
                 // Premium/custom emoji: original entity rendering in chat.
                 if (msg.message == null || msg.message.isEmpty()) msg.message = "😀";
-                TLRPC.TL_document doc = new TLRPC.TL_document();
-                doc.id = msg.id;
-                doc.access_hash = msg.id;
-                doc.file_reference = new byte[0];
-                doc.date = msg.date;
-                doc.mime_type = mime;
-                doc.size = file.length();
-                doc.localPath = file.getAbsolutePath();
-                TLRPC.TL_documentAttributeCustomEmoji emoji =
-                        new TLRPC.TL_documentAttributeCustomEmoji();
-                emoji.alt = msg.message;
-                emoji.free = true;
-                emoji.stickerset = new TLRPC.TL_inputStickerSetEmpty();
-                doc.attributes.add(emoji);
+                TLRPC.TL_document doc = emojiDocument(
+                        msg.id, msg.date, mime, file, msg.message);
                 TLRPC.TL_messageEntityCustomEmoji entity =
                         new TLRPC.TL_messageEntityCustomEmoji();
                 entity.offset = 0;
