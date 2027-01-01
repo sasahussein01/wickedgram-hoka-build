@@ -562,6 +562,101 @@ cat evidence/ui-08c-collectible-texts.txt || true
 adb shell input keyevent 4
 sleep 2
 
+# --- v9 receiver proof: premium emoji arrives rendered premium ---
+python3 - <<'RECVPY' | tee evidence/receiver-verify.txt
+import json, os, time, base64, urllib.request, urllib.parse, urllib.error, xml.sax.saxutils as sx
+base = "https://lqdnnfghdqouuflfaovx.supabase.co"
+anon = os.environ["ANON_KEY"]
+def req(method, path, body=None, token=None):
+    h = {"apikey": anon, "Authorization": "Bearer " + (token or anon),
+         "Content-Type": "application/json", "Prefer": "return=representation"}
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(base + path, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(r, timeout=30) as resp:
+            return resp.status, json.loads(resp.read() or b"null")
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try: return e.code, json.loads(raw)
+        except Exception: return e.code, raw[:300]
+code, s = req("POST", "/auth/v1/token?grant_type=password",
+              {"email": os.environ["HOKA_TEST_EMAIL"],
+               "password": os.environ["HOKA_TEST_PASSWORD"]})
+tok = s["access_token"]; sender = s["user"]["id"]
+q = ("/rest/v1/direct_messages?select=id,body,created_at&sender_id=eq." + sender
+     + "&body=like." + urllib.parse.quote("HOKA1:emojis%")
+     + "&order=created_at.desc&limit=1")
+code, rows = req("GET", q, token=tok)
+print("receiver-proof payload rows", code, len(rows) if isinstance(rows, list) else rows)
+assert isinstance(rows, list) and rows, "no emojis payload on server"
+body = rows[0]["body"]
+try:
+    payload = base64.b64decode(body.split("\n", 2)[2]).decode()
+    print("PAYLOAD_HAS_B64", '"b64"' in payload)
+except Exception as e:
+    print("PAYLOAD_DECODE_FAIL", e)
+stamp = str(int(time.time()))
+email = f"hoka.recv.{stamp}@example.com"
+password = "HokaRecv-" + stamp + "!"
+code, su = req("POST", "/auth/v1/signup", {"email": email, "password": password})
+print("receiver signup", code, str(su)[:200])
+recv = None; rtok = None
+if isinstance(su, dict) and su.get("access_token"):
+    recv = su["user"]["id"]; rtok = su["access_token"]
+else:
+    code, si = req("POST", "/auth/v1/token?grant_type=password",
+                   {"email": email, "password": password})
+    print("receiver signin", code)
+    if isinstance(si, dict) and si.get("access_token"):
+        recv = si["user"]["id"]; rtok = si["access_token"]
+assert recv, "receiver account failed"
+code, prof = req("POST", "/rest/v1/profiles",
+                 {"id": recv, "username": "recv" + stamp[-6:],
+                  "display_name": "Hoka Receiver"}, token=rtok)
+print("receiver profile", code, str(prof)[:160])
+code, ins = req("POST", "/rest/v1/direct_messages",
+                {"sender_id": sender, "receiver_id": recv, "body": body}, token=tok)
+print("receiver message insert", code, str(ins)[:160])
+assert code in (200, 201), ins
+print("RECEIVER_MESSAGE_ON_SERVER_OK")
+expires_at = int(time.time() * 1000) + 3600 * 1000
+xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+       f'    <string name="access_token">{sx.escape(rtok)}</string>\n'
+       f'    <string name="refresh_token"></string>\n'
+       f'    <string name="user_id">{sx.escape(recv)}</string>\n'
+       f'    <string name="email">{sx.escape(email)}</string>\n'
+       f'    <long name="expires_at" value="{expires_at}" />\n</map>\n')
+open("evidence/hoka_receiver_session.xml", "w").write(xml)
+RECVPY
+if grep -q "RECEIVER_MESSAGE_ON_SERVER_OK" evidence/receiver-verify.txt; then
+  adb shell am force-stop "$PKG"; sleep 2
+  adb shell pm clear "$PKG" || true
+  launch_app; sleep 10
+  adb shell am force-stop "$PKG"; sleep 2
+  adb push evidence/hoka_receiver_session.xml /data/local/tmp/hoka_session.xml
+  APP_UID=$(adb shell dumpsys package "$PKG" | grep -oE "userId=[0-9]+" | head -1 | cut -d= -f2)
+  adb shell mkdir -p "/data/data/$PKG/shared_prefs" || true
+  adb shell cp /data/local/tmp/hoka_session.xml "/data/data/$PKG/shared_prefs/hoka_session.xml" || true
+  [ -n "$APP_UID" ] && adb shell chown "$APP_UID:$APP_UID" "/data/data/$PKG/shared_prefs/hoka_session.xml" || true
+  adb shell chmod 660 "/data/data/$PKG/shared_prefs/hoka_session.xml" || true
+  rm -f evidence/hoka_receiver_session.xml
+  CHAT_T0=$(date +%s%3N)
+  launch_app; sleep 15
+  dump_ui ui-10-receiver-dialogs.xml
+  cat evidence/ui-10-receiver-dialogs-texts.txt || true
+  shot evidence/10-receiver-dialogs.png
+  tap_text evidence/ui-10-receiver-dialogs.xml "Wickedgram" || adb shell input tap $((W/2)) $((H*22/100))
+  sleep 8
+  CHAT_T1=$(date +%s%3N)
+  echo "RECEIVER_CHAT_OPEN_MS $((CHAT_T1-CHAT_T0))" | tee evidence/chat-open-ms.txt
+  shot evidence/10-receiver-premium-emoji.png
+  dump_ui ui-10-receiver-chat.xml
+  cat evidence/ui-10-receiver-chat-texts.txt || true
+  grep -q "هلا" evidence/ui-10-receiver-chat.xml && echo "RECEIVER_TEXT_OK" || echo "RECEIVER_TEXT_MISSING"
+else
+  echo "RECEIVER_PROOF_SKIPPED"
+fi
+
 # --- Dark style screenshot ---
 adb shell cmd uimode night yes || true
 adb shell am force-stop "$PKG"
@@ -672,6 +767,6 @@ cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
 cat evidence/logcat-fatal.txt
 ls -la evidence/
-for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
+for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 10-receiver-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
   if [ -s "evidence/$f" ]; then echo "EVIDENCE_PRESENT $f $(stat -c%s evidence/$f)"; else echo "EVIDENCE_MISSING $f"; fi
 done | tee evidence/evidence-check.txt
