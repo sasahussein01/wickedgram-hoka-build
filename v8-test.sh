@@ -25,10 +25,10 @@ adb shell settings put global hide_error_dialogs 1 || true
 adb shell am force-stop com.google.android.apps.nexuslauncher || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
-adb logcat -c
+timeout 15 adb logcat -c || true
 
 shot() {
-  adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
+  timeout 20 adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
   adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
 }
 launch_app() {
@@ -37,7 +37,7 @@ launch_app() {
 }
 dump_ui() {
   adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-  adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  timeout 20 adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 ||     timeout 20 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || echo "<hierarchy/>" > "evidence/$1"
   # Dismiss emulator ANR dialogs (Pixel Launcher) that block the app.
   if grep -q "isn't responding" "evidence/$1" 2>/dev/null; then
@@ -45,7 +45,7 @@ dump_ui() {
     adb shell input tap 540 1360
     sleep 3
     adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-    adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
+    timeout 20 adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
   fi
   grep -o 'text="[^"]*"' "evidence/$1" | sort -u > "evidence/${1%.xml}-texts.txt" || true
@@ -138,25 +138,25 @@ adb shell ls -la "/data/data/$PKG/shared_prefs/" | tee evidence/prefs.txt || \
   adb shell run-as "$PKG" ls -la shared_prefs/ | tee evidence/prefs.txt
 grep -q "hoka_session.xml" evidence/prefs.txt || { echo "SESSION_INJECT_FAILED"; exit 1; }
 rm -f evidence/hoka_session.xml
-adb logcat -c
+timeout 15 adb logcat -c || true
 launch_app
 sleep 15
 dump_ui ui-00-permission.xml
 tap_text evidence/ui-00-permission.xml "Allow" || true
 sleep 3
 shot evidence/01-original-dialogs.png
-for i in $(seq 1 24); do
+for i in $(seq 1 16); do
   dump_ui ui-01-dialogs.xml
   if [ "$i" = "12" ]; then launch_app; sleep 5; fi
-  if adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
+  if timeout 15 adb logcat -d -t 2000 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
 shot evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
-if ! adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
+if ! timeout 15 adb logcat -d -t 2000 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
-  adb logcat -d > evidence/logcat-full.txt
+  timeout 15 adb logcat -d -t 2000 > evidence/logcat-full.txt
   grep -i "HokaSupabase" evidence/logcat-full.txt || true
   exit 1
 fi
@@ -399,7 +399,7 @@ else:
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
-adb logcat -d > evidence/logcat-full.txt
+timeout 15 adb logcat -d -t 2000 > evidence/logcat-full.txt
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
