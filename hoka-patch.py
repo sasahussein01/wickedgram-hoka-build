@@ -775,6 +775,33 @@ def premium_hoka(src):
         TLRPC.User user = currentUser;""", "premium on Hoka")
 patch("org/telegram/messenger/UserConfig.java", premium_hoka, "premium")
 
+# 24) Pin the ORIGINAL pack-tabs strip on top of the panel (Ava 2027-01-01:
+# strip of pack buttons above, tap jumps to the pack, title + grid below).
+# Upstream EmojiView hides the strip while scrolling the grid, so at a
+# premium pack neither strip nor title was visible. Keep the original
+# EmojiTabsStrip/stickers strip pinned in Hoka mode; no handmade strip.
+def pin_pack_tabs(src):
+    src = must_replace(src, """    private void checkTabsY(@Type int type, int dy) {
+        if (type == Type.EMOJIS) {""",
+        """    private void checkTabsY(@Type int type, int dy) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            // Hoka: pack-tabs strip stays pinned above the grid.
+            return;
+        }
+        if (type == Type.EMOJIS) {""", "pin pack tabs strip")
+    src = must_replace(src, """    private void checkEmojiTabY(View list, int dy) {
+        if (list == null) {""",
+        """    private void checkEmojiTabY(View list, int dy) {
+        if (org.telegram.messenger.hoka.HokaConfig.ENABLED) {
+            if (emojiTabs != null) {
+                emojiTabs.setTranslationY(tabsMinusDy[Type.EMOJIS] = 0);
+            }
+            return;
+        }
+        if (list == null) {""", "pin emoji pack tabs")
+    return src
+patch("org/telegram/ui/Components/EmojiView.java", pin_pack_tabs, "pin pack tabs")
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
