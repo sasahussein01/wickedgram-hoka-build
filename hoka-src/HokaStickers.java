@@ -332,6 +332,9 @@ public class HokaStickers {
                 TLRPC.TL_documentAttributeSticker attr =
                         new TLRPC.TL_documentAttributeSticker();
                 attr.alt = "😀";
+                TLRPC.TL_inputStickerSetID sid2 = new TLRPC.TL_inputStickerSetID();
+                sid2.id = setId; sid2.access_hash = setId;
+                attr.stickerset = sid2;
                 doc.attributes.add(attr);
             }
             TLRPC.TL_documentAttributeImageSize img =
@@ -680,6 +683,9 @@ public class HokaStickers {
                 TLRPC.TL_documentAttributeSticker attr =
                         new TLRPC.TL_documentAttributeSticker();
                 attr.alt = alt;
+                TLRPC.TL_inputStickerSetID sid2 = new TLRPC.TL_inputStickerSetID();
+                sid2.id = setId; sid2.access_hash = setId;
+                attr.stickerset = sid2;
                 doc.attributes.add(attr);
             }
             TLRPC.TL_documentAttributeImageSize img =
