@@ -274,14 +274,31 @@ public class HokaStickers {
                 // the native decoder reject it and the grid stayed blank,
                 // so write a real JPEG thumb (and repair stale .jpg files
                 // left by older builds, which are WebP in disguise).
-                File imgDir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_IMAGE);
-                if (imgDir != null) {
+                // StickerEmojiCell passes ext="webp", so ImageLoader looks
+                // for volume_local.webp; other surfaces use .jpg. Write
+                // both, in IMAGE and CACHE (getLocalFile search order).
+                for (int dirType : new int[]{FileLoader.MEDIA_DIR_IMAGE,
+                        FileLoader.MEDIA_DIR_CACHE}) {
+                    File imgDir = FileLoader.getDirectory(dirType);
+                    if (imgDir == null) continue;
                     if (!imgDir.exists()) imgDir.mkdirs();
                     for (TLRPC.PhotoSize thumb : doc.thumbs) {
                         if (thumb == null || thumb.location == null) continue;
-                        File t = new File(imgDir, thumb.location.volume_id
-                                + "_" + thumb.location.local_id + ".jpg");
-                        if (!isJpeg(t)) writeJpegThumb(file, t);
+                        String stem = thumb.location.volume_id
+                                + "_" + thumb.location.local_id;
+                        File jpg = new File(imgDir, stem + ".jpg");
+                        if (!isJpeg(jpg)) writeJpegThumb(file, jpg);
+                        File webp = new File(imgDir, stem + ".webp");
+                        if (!webp.exists() || webp.length() == 0) {
+                            if (file.getName().toLowerCase(java.util.Locale.US)
+                                    .endsWith(".webp")) {
+                                java.nio.file.Files.copy(file.toPath(),
+                                        webp.toPath(),
+                                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                            } else {
+                                writeWebpThumb(file, webp);
+                            }
+                        }
                     }
                 }
             }
@@ -786,19 +803,33 @@ public class HokaStickers {
         }
     }
 
+
+    private static void writeWebpThumb(File src, File dst) {
+        try {
+            android.graphics.Bitmap bmp =
+                    android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath());
+            if (bmp == null) return;
+            try (FileOutputStream out = new FileOutputStream(dst)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.WEBP, 90, out);
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka webp thumb failed", e);
+        }
+    }
+
     /** Local available reactions (MTProto getAvailableReactions is blocked
      *  in Hoka mode, which left the long-press bar empty). Original
      *  ReactionsContainerLayout renders these; icons fall back to the
      *  original Emoji drawable when no server animation documents exist. */
     public static java.util.ArrayList<TLRPC.TL_availableReaction> buildReactions() {
-        String[] emojis = {"❤️", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔",
+        String[] emojis = {"❤", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔",
                 "🤯", "😱", "🤬", "😢", "🎉", "🤩", "🤮", "💩", "🙏", "👌",
-                "🕊️", "🤡", "🥱", "🥴", "😍", "🐳", "❤️‍🔥", "🌚", "🌭",
+                "🕊", "🤡", "🥱", "🥴", "😍", "🐳", "❤️‍🔥", "🌚", "🌭",
                 "💯", "🤣", "⚡", "🍌", "🏆", "💔", "🤨", "😐", "🍓", "🍾",
                 "💋", "🖕", "😈", "😴", "😭", "🤓", "👻", "👨‍💻", "👀",
-                "🎃", "🙈", "😇", "😨", "🤝", "✍️", "🤗", "🫡", "🎅",
+                "🎃", "🙈", "😇", "😨", "🤝", "✍", "🤗", "🫡", "🎅",
                 "🎄", "☃️", "💅", "🤪", "🗿", "🆒", "💘", "🙉", "🦄",
-                "😘", "💊", "🙊", "😎", "👾", "🤷‍♂️", "🤷", "🤷‍♀️", "😡"};
+                "😘", "💊", "🙊", "😎", "👾", "🤷", "😡"};
         java.util.ArrayList<TLRPC.TL_availableReaction> out =
                 new java.util.ArrayList<>();
         for (String e : emojis) {
