@@ -347,10 +347,31 @@ if ! grep -qE 'class="android.widget.EditText"[^>]*text="[^"]*[^ "][^"]*"' evide
   dump_ui ui-07c-emoji-typed.xml
 fi
 shot evidence/07c-emoji-typed.png
+# Ava proof: Arabic text + premium emoji together in the input field.
+EDIT_XY=$(python3 - <<'PYEOF'
+import re
+xml=open('evidence/ui-07c-emoji-typed.xml',encoding='utf-8',errors='replace').read()
+for node in re.finditer(r'<node[^>]*>',xml):
+    n=node.group(0)
+    if 'class="android.widget.EditText"' in n:
+        b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n)
+        if b:
+            x1,y1,x2,y2=map(int,b.groups()); print((x1+x2)//2,(y1+y2)//2); break
+PYEOF
+)
+echo "emoji input tap -> $EDIT_XY"
+[ -n "$EDIT_XY" ] && adb shell input tap $EDIT_XY
+sleep 3
+adb shell cmd input text "هلا بيكم" || adb shell input text "هلا%20بيكم"
+sleep 3
+dump_ui ui-07c2-emoji-text-input.xml
+grep -o 'class="android.widget.EditText"[^>]*' evidence/ui-07c2-emoji-text-input.xml | head -2 || true
+if grep -q "هلا" evidence/ui-07c2-emoji-text-input.xml; then echo "EMOJI_TEXT_INPUT_OK"; else echo "EMOJI_TEXT_INPUT_MISSING"; fi
+shot evidence/07c2-emoji-text-input.png
 # Send the premium-emoji message.
 SEND_XY=$(python3 - <<'PYEOF'
 import re
-xml = open('evidence/ui-07c-emoji-typed.xml', encoding='utf-8', errors='replace').read()
+xml = open('evidence/ui-07c2-emoji-text-input.xml', encoding='utf-8', errors='replace').read()
 for node in re.finditer(r'<node[^>]*>', xml):
     n = node.group(0)
     if 'content-desc="إرسال"' in n or 'content-desc="Send"' in n:
@@ -362,7 +383,7 @@ for node in re.finditer(r'<node[^>]*>', xml):
 PYEOF
 )
 echo "emoji send tap -> $SEND_XY"
-adb shell input tap $((W*92/100)) $((H*60/100))
+if [ -n "$SEND_XY" ]; then adb shell input tap $SEND_XY; else adb shell input tap $((W*92/100)) $((H*60/100)); fi
 sleep 8
 adb shell input keyevent 4
 sleep 2
@@ -402,7 +423,7 @@ for dur in 650 500 800; do
 done
 sleep 3
 dump_ui ui-07e-reactions.xml
-shot evidence/07e-reactions-bar.png
+shot evidence/07c2-emoji-text-input.png 07e-reactions-bar.png
 cat evidence/ui-07e-reactions-texts.txt || true
 # Star is first in the original reactions bar (above the menu popup).
 STAR_XY=$(python3 - <<'PYEOF'
@@ -550,6 +571,7 @@ code3, rows3 = req("GET", q3, token=s["access_token"])
 print("emoji verify HTTP", code3, "rows", len(rows3) if isinstance(rows3, list) else rows3)
 if isinstance(rows3, list) and rows3:
     print("EMOJI_ON_SERVER_OK", rows3[0]["created_at"])
+    print("EMOJI_TEXT_ON_SERVER_OK" if any("هلا" in (r.get("content") or "") for r in rows3) else "EMOJI_TEXT_ON_SERVER_MISSING")
 else:
     print("EMOJI_ON_SERVER_MISSING")
 # --- Live stars/gifts/admin/announcements verify (authenticated) ---
@@ -614,6 +636,6 @@ cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
 cat evidence/logcat-fatal.txt
 ls -la evidence/
-for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
+for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
   if [ -s "evidence/$f" ]; then echo "EVIDENCE_PRESENT $f $(stat -c%s evidence/$f)"; else echo "EVIDENCE_MISSING $f"; fi
 done | tee evidence/evidence-check.txt
