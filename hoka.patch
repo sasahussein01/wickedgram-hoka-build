@@ -616,7 +616,7 @@ index ef49242f3..097469ab2 100644
 +                    HokaAuth.signInWithGooglePicker(getParentActivity(), (session, displayName, error) -> {
 +                        if (session != null) {
 +                            setHokaStatus("تم الدخول، جارٍ التجهيز…");
-+                            HokaAuth.finishLogin(getParentActivity(), session, displayName);
++                            HokaAuth.finishLogin(getParentActivity(), session, displayName, currentAccount);
 +                        } else {
 +                            setHokaStatus(error);
 +                        }
