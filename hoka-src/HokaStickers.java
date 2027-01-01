@@ -276,8 +276,8 @@ public class HokaStickers {
             BY_ID.put(doc.id, doc);
             i++;
         }
-        Log.d(HokaApi.TAG, "Hoka emoji pack built: " + set.documents.size()
-                + " premiumFiles=" + premium);
+        Log.d(HokaApi.TAG, "Hoka emoji pack built: " + shortName + " "
+                + set.documents.size() + " premiumFiles=" + premium);
         return set;
     }
 
@@ -678,10 +678,16 @@ public class HokaStickers {
                     missing.add(pack);
                 }
             }
-            if (!missing.isEmpty() && !remoteDownloading) {
+            if (!missing.isEmpty()) {
                 remoteDownloading = true;
-                new Thread(() -> {
-                    for (org.json.JSONObject pack : missing) {
+                // v10: 28 remote packs; download 4 in parallel so every
+                // premium pack appears quickly instead of one-by-one.
+                java.util.concurrent.ExecutorService pool =
+                        java.util.concurrent.Executors.newFixedThreadPool(4);
+                java.util.concurrent.atomic.AtomicInteger remaining =
+                        new java.util.concurrent.atomic.AtomicInteger(missing.size());
+                for (org.json.JSONObject pack : missing) {
+                    pool.execute(() -> {
                         try {
                             downloadPack(ctx, pack);
                             String dir = pack.getString("dir");
@@ -701,10 +707,14 @@ public class HokaStickers {
                             Log.d(HokaApi.TAG, "Remote pack ready: " + dir);
                         } catch (Exception e) {
                             Log.w(HokaApi.TAG, "Remote pack download failed", e);
+                        } finally {
+                            if (remaining.decrementAndGet() == 0) {
+                                remoteDownloading = false;
+                                pool.shutdown();
+                            }
                         }
-                    }
-                    remoteDownloading = false;
-                }).start();
+                    });
+                }
             }
         } catch (Exception e) {
             Log.w(HokaApi.TAG, "Remote packs install failed", e);
