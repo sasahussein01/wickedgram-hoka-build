@@ -147,12 +147,29 @@ public final class HokaAuth {
     /** Save session, make sure a profiles row exists, then open the
      *  ORIGINAL Telegram dialogs page with Supabase data fed into it. */
     public static void finishLogin(Activity activity, HokaApi.Session session, String displayName) {
-        HokaApi.saveSession(activity, session);
+        finishLogin(activity, session, displayName,
+                org.telegram.messenger.UserConfig.selectedAccount);
+    }
+
+    /** Finish login into a specific account slot (multi-account): the
+     *  session and Telegram user are saved for THAT slot, then the app
+     *  switches to it so it appears in Settings accounts and is switchable. */
+    public static void finishLogin(Activity activity, HokaApi.Session session,
+                                   String displayName, int account) {
+        HokaApi.saveSessionForAccount(activity, session, account);
         HokaApi.ensureProfile(session, displayName, (ok, err) -> activity.runOnUiThread(() -> {
             if (!Boolean.TRUE.equals(ok)) {
                 Log.w(HokaApi.TAG, "ensureProfile failed: " + err);
             }
-            goToOriginalDialogs(activity, session, displayName);
+            HokaBridge.activateTelegramUser(activity, session, displayName, account);
+            if (account != org.telegram.messenger.UserConfig.selectedAccount
+                    && activity instanceof LaunchActivity) {
+                Log.d(HokaApi.TAG, "Switching to added account slot " + account);
+                ((LaunchActivity) activity).switchToAccount(account, true);
+                HokaBridge.startSync(activity);
+            } else {
+                goToOriginalDialogs(activity, session, displayName);
+            }
         }));
     }
 
