@@ -297,8 +297,7 @@ public class HokaStickers {
         try {
             // FileLoader.getLocalFile() only checks CACHE/IMAGE/VIDEO/FILES
             // (not DOCUMENT), so the attach file must also live in CACHE.
-            for (int type : new int[]{FileLoader.MEDIA_DIR_DOCUMENT,
-                    FileLoader.MEDIA_DIR_CACHE, FileLoader.MEDIA_DIR_IMAGE}) {
+            for (int type : new int[]{FileLoader.MEDIA_DIR_CACHE}) {
                 File dir = FileLoader.getDirectory(type);
                 if (dir != null) {
                     if (!dir.exists()) dir.mkdirs();
@@ -625,6 +624,8 @@ public class HokaStickers {
     }
 
     private static volatile boolean remoteDownloading = false;
+    private static final java.util.Set<Integer> REMOTE_INSTALLED =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private static final java.util.Map<String, TLRPC.TL_messages_stickerSet>
             REMOTE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -636,8 +637,11 @@ public class HokaStickers {
      */
     private static void installRemotePacks(MediaDataController controller,
                                            int type, boolean emoji) {
+        // ANR fix: once per type per process. Re-scanning/downloading-checking
+        // every panel open thrashed IO on Ava's phone (94% CPU, kernel 80%).
+        if (!REMOTE_INSTALLED.add(type)) return;
         Context ctx = ApplicationLoader.applicationContext;
-        if (ctx == null) return;
+        if (ctx == null) { REMOTE_INSTALLED.remove(type); return; }
         try {
             org.json.JSONArray packs;
             try (InputStream in = ctx.getAssets().open("hoka_emoji/remote-packs.json")) {
