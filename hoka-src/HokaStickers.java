@@ -417,6 +417,7 @@ public class HokaStickers {
         info.short_name = "hoka_arabic";
         info.count = STICKERS.length;
         info.hash = 8;
+        info.installed = true;
         set.set = info;
 
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
@@ -448,6 +449,9 @@ public class HokaStickers {
             TLRPC.TL_documentAttributeSticker sticker =
                     new TLRPC.TL_documentAttributeSticker();
             sticker.alt = label;
+            TLRPC.TL_inputStickerSetID sid = new TLRPC.TL_inputStickerSetID();
+            sid.id = info.id; sid.access_hash = info.access_hash;
+            sticker.stickerset = sid;
             doc.attributes.add(sticker);
 
             TLRPC.TL_documentAttributeImageSize img =
