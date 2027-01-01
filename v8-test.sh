@@ -328,8 +328,10 @@ cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
 adb shell input keyevent 4
 sleep 2
-adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || adb shell am start -a android.intent.action.VIEW -d "tg://resolve?domain=nft" -p "$PKG" || true
+adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-1852" -p "$PKG" || true
 sleep 8
+dump_ui ui-08c1-collectible.xml
+if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true; sleep 8; fi
 adb exec-out screencap -p > evidence/08c-collectible-detail.png
 dump_ui ui-08c-collectible.xml
 cat evidence/ui-08c-collectible-texts.txt || true
