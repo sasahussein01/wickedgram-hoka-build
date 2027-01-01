@@ -405,6 +405,7 @@ public final class HokaBridge {
                 msg.unread = !out && (m.isNull("read_at") || m.optString("read_at").isEmpty());
                 msg.message = m.optString("body", "");
                 decodeMedia(ctx, msg);
+                applyLocalReactions(ctx, msg);
                 if (!m.isNull("edited_at") && !m.optString("edited_at").isEmpty()) {
                     msg.edit_date = parseDate(m.optString("edited_at"));
                 }
@@ -498,6 +499,7 @@ public final class HokaBridge {
         msg.unread = false;
         msg.message = text;
         if (text.startsWith(MEDIA_PREFIX)) decodeMedia(ctx, msg);
+        applyLocalReactions(ctx, msg);
         if (replyTo != null && replyTo.messageOwner != null) {
             TLRPC.TL_messageReplyHeader header = new TLRPC.TL_messageReplyHeader();
             header.reply_to_msg_id = replyTo.messageOwner.id;
@@ -705,6 +707,7 @@ public final class HokaBridge {
                 msg.unread = false;
                 msg.message = m.optString("body", "");
                 decodeMedia(ctx, msg);
+                applyLocalReactions(ctx, msg);
                 if (!m.isNull("edited_at") && !m.optString("edited_at").isEmpty()) {
                     msg.edit_date = parseDate(m.optString("edited_at"));
                 }
@@ -942,6 +945,8 @@ public final class HokaBridge {
                 TLRPC.TL_messageMediaDocument media = new TLRPC.TL_messageMediaDocument();
                 TLRPC.TL_document doc = new TLRPC.TL_document();
                 doc.id = msg.id;
+                doc.access_hash = msg.id;
+                doc.dc_id = 2;
                 doc.date = msg.date;
                 doc.file_reference = new byte[0];
                 doc.mime_type = mime;
@@ -967,6 +972,9 @@ public final class HokaBridge {
                     img.w = w; img.h = h;
                     doc.attributes.add(img);
                 }
+                // Same loader-location copies + JPEG thumb as the panel:
+                // without them the sent sticker was invisible in chat.
+                HokaStickers.registerDocument(doc, file);
                 media.document = doc;
                 msg.media = media;
             }
@@ -1272,5 +1280,77 @@ public final class HokaBridge {
                 prefs.edit().putStringSet("seen_announcements", seen).apply();
             }
         });
+    }
+
+    // ---------------------------------------------------------- reactions
+    // Normal reactions + paid star counts are kept locally per message
+    // (dialog:mid) so sync rebuilds keep the original bubble badges.
+    // Star stars themselves move on the Supabase ledger (HokaStars).
+    public static void saveLocalReactions(long dialogId, int mid,
+                                          java.util.List<String> emojicons) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return;
+        StringBuilder sb = new StringBuilder();
+        if (emojicons != null) {
+            for (String e : emojicons) {
+                if (e == null || e.isEmpty()) continue;
+                if (sb.length() > 0) sb.append('\u0001');
+                sb.append(e);
+            }
+        }
+        ctx.getSharedPreferences("hoka_reactions", Context.MODE_PRIVATE).edit()
+                .putString(dialogId + ":" + mid, sb.toString()).apply();
+        Log.d(HokaApi.TAG, "Hoka local reactions saved " + dialogId + ":" + mid
+                + " = " + sb);
+    }
+
+    public static void savePaidReaction(long dialogId, int mid, long amount) {
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null || amount <= 0) return;
+        SharedPreferences prefs =
+                ctx.getSharedPreferences("hoka_reactions", Context.MODE_PRIVATE);
+        String key = "paid:" + dialogId + ":" + mid;
+        long total = prefs.getLong(key, 0) + amount;
+        prefs.edit().putLong(key, total).apply();
+        Log.d(HokaApi.TAG, "Hoka paid reaction saved " + key + " total=" + total);
+    }
+
+    static void applyLocalReactions(Context ctx, TLRPC.TL_message msg) {
+        try {
+            if (ctx == null || msg == null) return;
+            SharedPreferences prefs =
+                    ctx.getSharedPreferences("hoka_reactions", Context.MODE_PRIVATE);
+            String saved = prefs.getString(msg.dialog_id + ":" + msg.id, "");
+            long paid = prefs.getLong("paid:" + msg.dialog_id + ":" + msg.id, 0);
+            if ((saved == null || saved.isEmpty()) && paid <= 0) return;
+            if (msg.reactions == null) {
+                msg.reactions = new TLRPC.TL_messageReactions();
+            }
+            msg.reactions.can_see_list = true;
+            if (paid > 0) {
+                TLRPC.TL_reactionCount paidCount = new TLRPC.TL_reactionCount();
+                paidCount.reaction = new TLRPC.TL_reactionPaid();
+                paidCount.count = (int) paid;
+                paidCount.chosen = true;
+                paidCount.chosen_order = 0;
+                msg.reactions.results.add(paidCount);
+            }
+            if (saved != null && !saved.isEmpty()) {
+                int order = 0;
+                for (String e : saved.split("\u0001")) {
+                    if (e.isEmpty()) continue;
+                    TLRPC.TL_reactionCount rc = new TLRPC.TL_reactionCount();
+                    TLRPC.TL_reactionEmoji re = new TLRPC.TL_reactionEmoji();
+                    re.emoticon = e;
+                    rc.reaction = re;
+                    rc.count = 1;
+                    rc.chosen = true;
+                    rc.chosen_order = order++;
+                    msg.reactions.results.add(rc);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka apply local reactions failed", e);
+        }
     }
 }
