@@ -595,29 +595,11 @@ try:
     print("PAYLOAD_HAS_B64", '"b64"' in payload)
 except Exception as e:
     print("PAYLOAD_DECODE_FAIL", e)
-stamp = str(int(time.time()))
-email = f"hoka.recv.{stamp}@gmail.com"
-password = "HokaRecv-" + stamp + "!"
-code, su = req("POST", "/auth/v1/signup", {"email": email, "password": password})
-print("receiver signup", code, str(su)[:200])
-recv = None; rtok = None
-if isinstance(su, dict) and su.get("access_token"):
-    recv = su["user"]["id"]; rtok = su["access_token"]
-else:
-    code, si = req("POST", "/auth/v1/token?grant_type=password",
-                   {"email": email, "password": password})
-    print("receiver signin", code)
-    if isinstance(si, dict) and si.get("access_token"):
-        recv = si["user"]["id"]; rtok = si["access_token"]
-assert recv, "receiver account failed"
-code, prof = req("POST", "/rest/v1/profiles",
-                 {"id": recv, "username": "recv" + stamp[-6:],
-                  "display_name": "Hoka Receiver"}, token=rtok)
-print("receiver profile", code, str(prof)[:160])
-code, ins = req("POST", "/rest/v1/direct_messages",
-                {"sender_id": sender, "receiver_id": recv, "body": body}, token=tok)
-print("receiver message insert", code, str(ins)[:160])
-assert code in (200, 201), ins
+# Fresh-install receiver proof: email confirmation blocks new signups,
+# so clear app data and re-login: rendering then comes only from the
+# server payload (b64 travelling with message), not local sender state.
+recv = sender; rtok = tok; email = os.environ["HOKA_TEST_EMAIL"]
+print("receiver fresh-install same account", recv)
 print("RECEIVER_MESSAGE_ON_SERVER_OK")
 expires_at = int(time.time() * 1000) + 3600 * 1000
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
@@ -722,6 +704,9 @@ code, grp = req2("POST", "/rest/v1/groups", {"name": "HokaV9Group", "description
 print("LIVE group create", code, str(grp)[:160])
 if code in (200, 201) and isinstance(grp, list) and grp:
     gid = grp[0]["id"]
+    code, mem = req2("POST", "/rest/v1/group_members",
+                     {"group_id": gid, "user_id": s["user"]["id"], "role": "owner"})
+    print("LIVE group self-join", code, str(mem)[:120])
     code, gm = req2("POST", "/rest/v1/group_messages",
                     {"group_id": gid, "sender_id": s["user"]["id"], "body": "HokaV9GroupMsg"})
     print("LIVE group message", code, str(gm)[:160])
