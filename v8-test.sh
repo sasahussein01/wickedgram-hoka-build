@@ -138,8 +138,9 @@ dump_ui ui-00-permission.xml
 tap_text evidence/ui-00-permission.xml "Allow" || true
 sleep 3
 adb exec-out screencap -p > evidence/01-original-dialogs.png
-for i in 1 2 3 4 5 6; do
+for i in $(seq 1 24); do
   dump_ui ui-01-dialogs.xml
+  if [ "$i" = "12" ]; then launch_app; sleep 5; fi
   if adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
