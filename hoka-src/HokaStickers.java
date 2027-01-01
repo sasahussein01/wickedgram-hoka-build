@@ -227,12 +227,35 @@ public class HokaStickers {
     }
 
     private static void copyToAttach(TLRPC.TL_document doc, File file) {
+        // ImageLoader looks for document media in MEDIA_DIR_DOCUMENT under
+        // the attach file name (dc_id_id.ext); getPathToAttach() returns
+        // doc.localPath itself, so copying "to attach" was a no-op and the
+        // original panel cells stayed blank. Copy explicitly to the real
+        // loader locations (document dir + thumb image dir).
         try {
-            File attach = FileLoader.getInstance(0).getPathToAttach(doc);
-            if (attach != null && !attach.exists()) {
-                File parent = attach.getParentFile();
-                if (parent != null && !parent.exists()) parent.mkdirs();
-                java.nio.file.Files.copy(file.toPath(), attach.toPath());
+            File dir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_DOCUMENT);
+            if (dir != null) {
+                if (!dir.exists()) dir.mkdirs();
+                File attach = new File(dir, FileLoader.getAttachFileName(doc));
+                if (!attach.exists() || attach.length() == 0) {
+                    java.nio.file.Files.copy(file.toPath(), attach.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            if (doc.thumbs != null) {
+                File imgDir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_IMAGE);
+                if (imgDir != null) {
+                    if (!imgDir.exists()) imgDir.mkdirs();
+                    for (TLRPC.PhotoSize thumb : doc.thumbs) {
+                        if (thumb == null || thumb.location == null) continue;
+                        File t = new File(imgDir, thumb.location.volume_id
+                                + "_" + thumb.location.local_id + ".jpg");
+                        if (!t.exists() || t.length() == 0) {
+                            java.nio.file.Files.copy(file.toPath(), t.toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
+                }
             }
         } catch (Exception e) {
             Log.w(HokaApi.TAG, "Hoka emoji attach copy failed", e);
@@ -426,18 +449,7 @@ public class HokaStickers {
             thumb.location = loc;
             doc.thumbs.add(thumb);
 
-            // Also place the file where FileLoader expects attachments, so
-            // the original sticker cells render it without any download.
-            try {
-                File attach = FileLoader.getInstance(0).getPathToAttach(doc);
-                if (attach != null && !attach.exists()) {
-                    File parent = attach.getParentFile();
-                    if (parent != null && !parent.exists()) parent.mkdirs();
-                    java.nio.file.Files.copy(file.toPath(), attach.toPath());
-                }
-            } catch (Exception e) {
-                Log.w(HokaApi.TAG, "Hoka sticker attach copy failed", e);
-            }
+            copyToAttach(doc, file);
 
             set.documents.add(doc);
             pack.documents.add(doc.id);
