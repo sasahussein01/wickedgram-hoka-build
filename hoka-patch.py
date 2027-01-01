@@ -950,6 +950,7 @@ def pin_pack_tabs(src):
             for (long delay : new long[]{300, 1600}) {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (pager != null && pager.getCurrentItem() == 0) {
+                        android.util.Log.d("HokaEmojiView", "Hoka panel opens premium");
                         scrollEmojisToAnimated();
                     }
                 }, delay);
