@@ -99,7 +99,19 @@ def media(src):
             for (TLRPC.TL_messages_stickerSet s : stickerSets[type]) {
                 if (s.set != null && set.set != null && s.set.id == set.set.id) present = true;
             }
-            if (!present) stickerSets[type].add(0, set);
+            // Bundled packs first, remote/on-demand packs after them, so the
+            // panel opens on a pack whose files are already on device.
+            if (!present) stickerSets[type].add(set);
+        }
+        // Register as installed: EmojiView filters emoji packs by
+        // isStickerPackInstalled(), which reads installedStickerSetsById;
+        // without this the premium packs never appear in the categories.
+        if (set.set != null) {
+            stickerSetsById.put(set.set.id, set);
+            installedStickerSetsById.put(set.set.id, set);
+            if (set.set.short_name != null) {
+                stickerSetsByName.put(set.set.short_name, set);
+            }
         }
         stickersLoaded[type] = true;
         loadingStickers[type] = false;
