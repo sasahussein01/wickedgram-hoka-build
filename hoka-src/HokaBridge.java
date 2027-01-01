@@ -232,6 +232,10 @@ public final class HokaBridge {
 
     // ------------------------------------------------------------------ sync
     public static void startSync(Context ctx) {
+        // Prewarm gift catalog + emoji packs off the UI thread so opening
+        // gifts/panel never blocks (ANR fix).
+        HokaGiftCatalog.prewarm();
+        new Thread(HokaStickers::ensureEmojiPacksBuilt, "hoka-prewarm").start();
         registerNetworkCallback(ctx);
         syncNow(ctx);
         if (polling) return;
@@ -454,7 +458,8 @@ public final class HokaBridge {
                                     }
                                     NotificationCenter.getInstance(
                                             UserConfig.selectedAccount).postNotificationName(
-                                            NotificationCenter.updateInterfaces);
+                                            NotificationCenter.updateInterfaces,
+                                            org.telegram.messenger.MessagesController.UPDATE_MASK_NAME);
                                 } catch (Exception ignored) {}
                                 syncNow(ctx);
                             } else {
@@ -1339,7 +1344,8 @@ public final class HokaBridge {
                                         MessagesController.getInstance(UserConfig.selectedAccount).putUser(me, true);
                                     }
                                     NotificationCenter.getInstance(UserConfig.selectedAccount).postNotificationName(
-                                            NotificationCenter.updateInterfaces);
+                                            NotificationCenter.updateInterfaces,
+                                            org.telegram.messenger.MessagesController.UPDATE_MASK_NAME);
                                 } catch (Exception ignored) {}
                                 Toast.makeText(ctx, "تم حفظ الملف الشخصي على خادم Hoka",
                                         Toast.LENGTH_SHORT).show();
