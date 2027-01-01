@@ -49,6 +49,15 @@ public class HokaStickers {
 
     public static TLRPC.Document documentById(long id) { return BY_ID.get(id); }
 
+    /** Register a decoded custom-emoji document exactly like panel docs:
+     *  BY_ID lookup + attach copies in the loader dirs, so the original
+     *  AnimatedEmojiSpan rendering finds the file instead of drawing blank. */
+    public static void registerDocument(TLRPC.TL_document doc, File file) {
+        if (doc == null) return;
+        BY_ID.put(doc.id, doc);
+        if (file != null && file.exists()) copyToAttach(doc, file);
+    }
+
     public static synchronized void install(MediaDataController controller, int type) {
         try {
             if (type == MediaDataController.TYPE_EMOJIPACKS) {
@@ -226,7 +235,7 @@ public class HokaStickers {
         return out.toByteArray();
     }
 
-    private static void copyToAttach(TLRPC.TL_document doc, File file) {
+    public static void copyToAttach(TLRPC.TL_document doc, File file) {
         // ImageLoader looks for document media in MEDIA_DIR_DOCUMENT under
         // the attach file name (dc_id_id.ext); getPathToAttach() returns
         // doc.localPath itself, so copying "to attach" was a no-op and the
