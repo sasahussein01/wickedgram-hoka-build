@@ -70,6 +70,14 @@ public final class HokaBridge {
     private static volatile int syncFailures = 0;
     private static volatile long lastSyncOkMs = 0;
     private static boolean networkCallbackRegistered = false;
+    // v9 perf: signatures of rows already applied, so the 4s poll does not
+    // re-decode/re-store/re-render the whole history on the UI thread.
+    private static final Map<String, Integer> APPLIED_SIG = new ConcurrentHashMap<>();
+    private static volatile int profilesSig = 0;
+    private static volatile long lastPresenceMs = 0;
+    private static volatile long lastStarsMs = 0;
+    private static final java.util.concurrent.ExecutorService APPLY_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     /** Supabase uuid for a Telegram peer id (users), or null. */
     public static String uuidForPeer(long peer) {
@@ -284,9 +292,15 @@ public final class HokaBridge {
                                 syncFailures = 0;
                                 lastSyncOkMs = System.currentTimeMillis();
                                 setConnectionState(3);
-                                HokaStars.refreshState(null);
-                                showNewAnnouncements(ctx);
-                                AndroidUtilities.runOnUIThread(() -> {
+                                long nowMs = System.currentTimeMillis();
+                                if (nowMs - lastStarsMs > 60_000L) {
+                                    lastStarsMs = nowMs;
+                                    HokaStars.refreshState(null);
+                                    showNewAnnouncements(ctx);
+                                }
+                                // v9: decode/store off the UI thread; only
+                                // interface notifications hop back to UI.
+                                APPLY_IO.execute(() -> {
                                     applySync(ctx, session, profiles, messages);
                                     applyGroupSync(ctx, session, profiles,
                                             groups != null ? groups : new JSONArray(),
@@ -359,7 +373,10 @@ public final class HokaBridge {
                 rememberPeer(ctx, user.id, p.optString("id"));
                 if (self) activateTelegramUser(ctx, session, user.first_name);
             }
-            if (!users.isEmpty()) {
+            int pSig = profiles.toString().hashCode();
+            boolean profilesChanged = pSig != profilesSig;
+            profilesSig = pSig;
+            if (!users.isEmpty() && profilesChanged) {
                 MessagesStorage.getInstance(UserConfig.selectedAccount).putUsersAndChats(users, new ArrayList<>(), true, true);
                 MessagesController.getInstance(UserConfig.selectedAccount).putUsers(users, false);
                 // Original Contacts tab / new-message search: every real
@@ -380,8 +397,12 @@ public final class HokaBridge {
                     Log.w(HokaApi.TAG, "contacts seeding failed", e);
                 }
             }
-            // Presence heartbeat on the real server (profiles.last_seen_at).
+            // Presence heartbeat (throttled: was a PATCH every 4s poll).
             try {
+                if (System.currentTimeMillis() - lastPresenceMs < 60_000L) {
+                    throw new Exception("presence throttled");
+                }
+                lastPresenceMs = System.currentTimeMillis();
                 SimpleDateFormat presenceFmt =
                         new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
                 presenceFmt.setTimeZone(TimeZone.getTimeZone("UTC"));
@@ -402,6 +423,11 @@ public final class HokaBridge {
                 String peerUuid = out ? receiver : sender;
                 if (peerUuid == null || peerUuid.isEmpty()) continue;
                 if (!m.isNull("deleted_at") && !m.optString("deleted_at").isEmpty()) continue;
+                String sigKey = "d:" + m.optString("id");
+                int sig = (m.optString("body", "") + "|" + m.optString("read_at", "")
+                        + "|" + m.optString("edited_at", "")).hashCode();
+                if (Integer.valueOf(sig).equals(APPLIED_SIG.get(sigKey))) continue;
+                APPLIED_SIG.put(sigKey, sig);
                 long peerId = userIdFor(peerUuid);
                 rememberPeer(ctx, peerId, peerUuid);
                 TLRPC.TL_message msg = new TLRPC.TL_message();
@@ -447,11 +473,16 @@ public final class HokaBridge {
                             .updateInterfaceWithMessages(e.getKey(), e.getValue(), 0);
                 }
             }
+            boolean first = !firstSyncDone;
             firstSyncDone = true;
-            // Reload the original dialogs list from the seeded local storage.
-            MessagesController.getInstance(UserConfig.selectedAccount).loadDialogs(0, 0, 100, true);
-            NotificationCenter.getInstance(UserConfig.selectedAccount)
-                    .postNotificationName(NotificationCenter.dialogsNeedReload);
+            if (first || profilesChanged || !rows.isEmpty()) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    MessagesController.getInstance(UserConfig.selectedAccount)
+                            .loadDialogs(0, 0, 100, true);
+                    NotificationCenter.getInstance(UserConfig.selectedAccount)
+                            .postNotificationName(NotificationCenter.dialogsNeedReload);
+                });
+            }
             Log.d(HokaApi.TAG, "Hoka sync applied: " + users.size() + " profiles, "
                     + rows.size() + " messages into original Telegram storage");
         } catch (Exception e) {
@@ -703,6 +734,11 @@ public final class HokaBridge {
                 String gid = m.optString("group_id");
                 if (!myGroups.contains(gid)) continue;
                 if (!m.isNull("deleted_at") && !m.optString("deleted_at").isEmpty()) continue;
+                String gSigKey = "g:" + m.optString("id");
+                int gSig = (m.optString("body", "") + "|"
+                        + m.optString("edited_at", "")).hashCode();
+                if (Integer.valueOf(gSig).equals(APPLIED_SIG.get(gSigKey))) continue;
+                APPLIED_SIG.put(gSigKey, gSig);
                 long chatId = chatIdFor(gid);
                 rememberGroup(ctx, chatId, gid);
                 boolean out = session.userId.equals(m.optString("sender_id"));
@@ -742,10 +778,13 @@ public final class HokaBridge {
                             .updateInterfaceWithMessages(e.getKey(), e.getValue(), 0);
                 }
             }
-            if (!chats.isEmpty() || !rows.isEmpty()) {
-                MessagesController.getInstance(UserConfig.selectedAccount).loadDialogs(0, 0, 100, true);
-                NotificationCenter.getInstance(UserConfig.selectedAccount)
-                        .postNotificationName(NotificationCenter.dialogsNeedReload);
+            if (!rows.isEmpty()) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    MessagesController.getInstance(UserConfig.selectedAccount)
+                            .loadDialogs(0, 0, 100, true);
+                    NotificationCenter.getInstance(UserConfig.selectedAccount)
+                            .postNotificationName(NotificationCenter.dialogsNeedReload);
+                });
                 Log.d(HokaApi.TAG, "Hoka group sync applied: " + chats.size()
                         + " groups, " + rows.size() + " group messages");
             }
@@ -889,24 +928,41 @@ public final class HokaBridge {
                             ? ename.substring(ename.lastIndexOf('.')) : ".webp";
                     java.io.File efile = new java.io.File(dir,
                             "hoka_" + msg.id + "_" + i + eext);
-                    if (!efile.exists() || efile.length() == 0) {
-                        try (java.io.FileOutputStream fos =
-                                     new java.io.FileOutputStream(efile)) {
-                            fos.write(Base64.decode(o.getString("b64"), Base64.DEFAULT));
+                    String b64 = o.optString("b64", "");
+                    TLRPC.Document doc = null;
+                    if (!b64.isEmpty()) {
+                        if (!efile.exists() || efile.length() == 0) {
+                            try (java.io.FileOutputStream fos =
+                                         new java.io.FileOutputStream(efile)) {
+                                fos.write(Base64.decode(b64, Base64.DEFAULT));
+                            }
+                        }
+                        // v9: ALWAYS render from the decoded file that
+                        // travelled with the message. Reusing the panel
+                        // document broke receivers whose pack file was not
+                        // downloaded yet (normal emoji fallback, Ava v8).
+                        doc = emojiDocument(msg.id * 100L + i, msg.date,
+                                o.optString("mime", "image/webp"), efile, alt);
+                    } else {
+                        // docId-only entry: resolve from local packs,
+                        // building them first if this device never opened
+                        // the panel.
+                        doc = HokaStickers.documentById(o.optLong("docId", 0));
+                        if (doc == null) {
+                            HokaStickers.ensureEmojiPacksBuilt();
+                            doc = HokaStickers.documentById(o.optLong("docId", 0));
                         }
                     }
-                    // Reuse the original panel document when this device
-                    // has the pack (its loader files already render);
-                    // otherwise the prepared decoded document above.
-                    TLRPC.Document orig = HokaStickers.documentById(
-                            o.optLong("docId", 0));
-                    TLRPC.Document doc = orig != null ? orig : emojiDocument(
-                            msg.id * 100L + i, msg.date,
-                            o.optString("mime", "image/webp"), efile, alt);
+                    if (doc == null) continue;
+                    int eoff = o.optInt("offset", 0);
+                    int elen = o.optInt("length", alt.length());
+                    if (eoff < 0 || eoff >= msg.message.length()) continue;
+                    elen = Math.min(elen, msg.message.length() - eoff);
+                    if (elen <= 0) continue;
                     TLRPC.TL_messageEntityCustomEmoji entity =
                             new TLRPC.TL_messageEntityCustomEmoji();
-                    entity.offset = o.optInt("offset", 0);
-                    entity.length = alt.length();
+                    entity.offset = eoff;
+                    entity.length = elen;
                     entity.document_id = doc.id;
                     entity.document = doc;
                     entity.local = true;
@@ -1185,27 +1241,32 @@ public final class HokaBridge {
                     TLRPC.Document doc = ce.document != null ? ce.document
                             : HokaStickers.documentById(ce.document_id);
                     if (doc == null) continue;
-                    java.io.File file = doc.localPath != null
-                            ? new java.io.File(doc.localPath) : null;
-                    if (file == null || !file.exists()) {
-                        file = org.telegram.messenger.FileLoader.getInstance(UserConfig.selectedAccount)
-                                .getPathToAttach(doc);
-                    }
-                    if (file == null || !file.exists()) continue;
+                    java.io.File file = HokaStickers.resolveDocumentFile(doc);
                     String alt = ce.offset >= 0
                             && ce.offset + ce.length <= fullText.length()
                             ? fullText.substring(ce.offset, ce.offset + ce.length)
                             : "😀";
-                    arr.put(new JSONObject()
+                    JSONObject entry = new JSONObject()
                             .put("alt", alt)
                             .put("docId", doc.id)
                             .put("offset", ce.offset)
+                            .put("length", ce.length)
                             .put("mime", doc.mime_type != null
                                     ? doc.mime_type : "image/webp")
-                            .put("name", file.getName())
-                            .put("b64", Base64.encodeToString(
-                                    java.nio.file.Files.readAllBytes(file.toPath()),
-                                    Base64.NO_WRAP)));
+                            .put("name", file != null ? file.getName() : "emoji.webp");
+                    if (file != null && file.exists() && file.length() > 0
+                            && file.length() <= 512 * 1024) {
+                        entry.put("b64", Base64.encodeToString(
+                                java.nio.file.Files.readAllBytes(file.toPath()),
+                                Base64.NO_WRAP));
+                    } else {
+                        // v9: never silently downgrade to normal emoji.
+                        // Send the stable docId; receiver resolves it from
+                        // the same packs (bundled or on-demand).
+                        Log.w(HokaApi.TAG, "Hoka emoji file missing, docId-only "
+                                + doc.id);
+                    }
+                    arr.put(entry);
                 }
                 if (arr.length() == 0) {
                     AndroidUtilities.runOnUIThread(() ->
