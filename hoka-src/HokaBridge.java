@@ -816,9 +816,14 @@ public final class HokaBridge {
                 new TLRPC.TL_documentAttributeImageSize();
         img.w = 512; img.h = 512;
         doc.attributes.add(img);
+        TLRPC.TL_documentAttributeFilename fn =
+                new TLRPC.TL_documentAttributeFilename();
+        fn.file_name = file.getName();
+        doc.attributes.add(fn);
         // Same loader-location copies that made the panel render; without
         // dc_id/thumbs/MEDIA-dir files the sent message emoji was invisible.
-        HokaStickers.copyToAttach(doc, file);
+        // Register in BY_ID too: span rendering may resolve by document_id.
+        HokaStickers.registerDocument(doc, file);
         return doc;
     }
 
@@ -880,7 +885,12 @@ public final class HokaBridge {
                             fos.write(Base64.decode(o.getString("b64"), Base64.DEFAULT));
                         }
                     }
-                    TLRPC.TL_document doc = emojiDocument(
+                    // Reuse the original panel document when this device
+                    // has the pack (its loader files already render);
+                    // otherwise the prepared decoded document above.
+                    TLRPC.Document orig = HokaStickers.documentById(
+                            o.optLong("docId", 0));
+                    TLRPC.Document doc = orig != null ? orig : emojiDocument(
                             msg.id * 100L + i, msg.date,
                             o.optString("mime", "image/webp"), efile, alt);
                     TLRPC.TL_messageEntityCustomEmoji entity =
@@ -1173,6 +1183,7 @@ public final class HokaBridge {
                             : "😀";
                     arr.put(new JSONObject()
                             .put("alt", alt)
+                            .put("docId", doc.id)
                             .put("offset", ce.offset)
                             .put("mime", doc.mime_type != null
                                     ? doc.mime_type : "image/webp")
