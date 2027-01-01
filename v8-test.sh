@@ -459,6 +459,23 @@ shot evidence/07d-message-premium-emoji.png
 dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
+# --- GIF pack in original GIF tab + send one ---
+for i in 1 2 3 4; do
+  dump_ui ui-07i-gif-panel.xml
+  if grep -q 'text="GIFs"' evidence/ui-07i-gif-panel.xml; then echo "GIF_PANEL_OPEN"; break; fi
+  adb shell input tap $((W*8/100)) $((H*94/100)); sleep 4
+done
+tap_text evidence/ui-07i-gif-panel.xml "GIFs" || adb shell input tap $((W*50/100)) $((H*945/1000))
+sleep 6
+shot evidence/07i-gif-tab.png
+dump_ui ui-07i-gif-tab.xml
+cat evidence/ui-07i-gif-tab-texts.txt || true
+timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Hoka GIF pack built: 40" && echo "GIF_PACK_40_OK" | tee evidence/gif-check.txt || echo "GIF_PACK_MISSING" | tee evidence/gif-check.txt
+adb shell input tap $((W*25/100)) $((H*75/100)); sleep 6
+shot evidence/07j-gif-sent.png
+dump_ui ui-07j-gif-sent.xml
+adb shell input keyevent 4; sleep 2
+
 # --- Star reaction: long-press a real message bubble, reactions, star sheet ---
 dump_ui ui-07d2-before-star.xml
 BUBBLE=$(python3 - <<'PYEOF'
@@ -541,6 +558,24 @@ cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog); row already
 # visible in the settings screenshot, tap it from that dump (no swipe).
 ensure_alive before-gifts
+# v10: accounts row in Settings -> original UserInfo with add/switch accounts + username row
+adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*55/100)) 400; sleep 3
+shot evidence/08d-settings-scrolled.png
+dump_ui ui-08d-settings.xml
+cat evidence/ui-08d-settings-texts.txt || true
+if tap_text evidence/ui-08d-settings.xml "الحسابات"; then
+  sleep 6
+  shot evidence/08e-accounts.png
+  dump_ui ui-08e-accounts.xml
+  cat evidence/ui-08e-accounts-texts.txt || true
+  grep -qiE "Add Account|إضافة حساب" evidence/ui-08e-accounts.xml && echo "ADD_ACCOUNT_VISIBLE_OK" | tee evidence/accounts-check.txt || echo "ADD_ACCOUNT_NOT_VISIBLE" | tee evidence/accounts-check.txt
+  adb shell input keyevent 4; sleep 3
+  adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*85/100)) 400; sleep 2
+  adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*85/100)) 400; sleep 2
+  shot evidence/08-settings.png
+  dump_ui ui-08-settings.xml
+  cat evidence/ui-08-settings-texts.txt || true
+fi
 tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || adb shell input tap $((W*70/100)) $((H*75/100))
 sleep 6
 ensure_alive after-gifts-tap
@@ -745,6 +780,11 @@ if code in (200, 201) and isinstance(grp, list) and grp:
     print("GROUP_MESSAGE_OK" if code in (200, 201) else "GROUP_MESSAGE_FAIL")
 else:
     print("GROUP_MESSAGE_FAIL create")
+q4 = "/rest/v1/direct_messages?select=id,body,created_at&body=like." + urllib.parse.quote("HOKA1:gif%") + "&order=created_at.desc&limit=3"
+code4, rows4 = req("GET", q4, token=s["access_token"])
+print("GIF_ON_SERVER_OK" if isinstance(rows4, list) and rows4 else "GIF_ON_SERVER_MISSING", code4)
+code5, cat = req2("GET", "/rest/v1/gift_catalog?select=id&tier=eq.collectible&active=eq.true&limit=300")
+print("COLLECTIBLE_CATALOG_COUNT", len(cat) if isinstance(cat, list) else cat)
 print("LIVE my_state", code, state)
 balance = state.get("balance", 0) if isinstance(state, dict) else 0
 code, catalog = req2("GET", "/rest/v1/gift_catalog?select=id,price_stars&active=eq.true&order=sort.asc")
@@ -797,6 +837,8 @@ done | tee evidence/new-packs-check.txt
 grep -q "NEW_BUNDLED_PACK_MISSING" evidence/new-packs-check.txt && { echo "NEW_PACKS_NOT_BUILT"; exit 1; } || true
 grep -q "PANEL_OPENS_PREMIUM_OK" evidence/panel-open-check.txt || { echo "PANEL_NOT_PREMIUM"; exit 1; }
 grep -q "BOTTOM_BAR_OK" evidence/panel-open-check.txt || { echo "BOTTOM_BAR_NOT_OK"; exit 1; }
+grep -q "Hoka gift catalog built:" evidence/logcat-full.txt && grep "Hoka gift catalog built:" evidence/logcat-full.txt | tail -1 | tee evidence/gift-catalog-check.txt || echo "GIFT_CATALOG_LOG_MISSING" | tee evidence/gift-catalog-check.txt
+grep -q "GIF_ON_SERVER_OK" evidence/server-verify.txt && echo "GIF_SERVER_OK" || echo "GIF_SERVER_MISSING (see 07j screenshot)"
 if [ -s evidence/logcat-fatal.txt ]; then echo "FATAL_FOUND"; cat evidence/logcat-fatal.txt; exit 1; fi
 echo "ORIGINAL_PAGES_TEST_OK"
 echo "=== Hoka log lines ==="
@@ -804,6 +846,6 @@ cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
 cat evidence/logcat-fatal.txt
 ls -la evidence/
-for f in 05b-panel-opens-premium.png 07b4-new-packs-strip.png 07b5-new-pack-grid.png 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 10-receiver-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
+for f in 07i-gif-tab.png 07j-gif-sent.png 08e-accounts.png 05b-panel-opens-premium.png 07b4-new-packs-strip.png 07b5-new-pack-grid.png 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 10-receiver-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
   if [ -s "evidence/$f" ]; then echo "EVIDENCE_PRESENT $f $(stat -c%s evidence/$f)"; else echo "EVIDENCE_MISSING $f"; fi
 done | tee evidence/evidence-check.txt
