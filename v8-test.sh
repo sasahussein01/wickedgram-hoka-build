@@ -20,6 +20,7 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant "$PKG" android.permission.READ_CONTACTS || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 adb shell pm grant "$PKG" android.permission.CAMERA || true
+adb shell pm disable com.google.android.apps.nexuslauncher || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
 adb logcat -c
@@ -263,9 +264,8 @@ sleep 4
 shot evidence/07b0-emoji-panel-top.png
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
 shot evidence/07b1-emoji-categories.png
-for i in 1 2; do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*65/100)) 300; sleep 1; done
+for i in $(seq 1 14); do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*62/100)) 300; sleep 1; dump_ui ui-07b-emoji-panel.xml; if grep -q "Effect Emoji" evidence/ui-07b-emoji-panel.xml; then echo "premium pack header visible"; break; fi; done
 shot evidence/07b-premium-emoji-panel.png
-dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
 # Tap a premium emoji cell in the grid (inserts into the original input).
 adb shell input tap $((W*14/100)) $((H*72/100))
