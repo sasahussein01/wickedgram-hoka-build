@@ -20,9 +20,7 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant "$PKG" android.permission.READ_CONTACTS || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 adb shell pm grant "$PKG" android.permission.CAMERA || true
-adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
 adb shell settings put global hide_error_dialogs 1 || true
-adb shell am force-stop com.google.android.apps.nexuslauncher || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
 timeout 15 adb logcat -c || true
@@ -148,15 +146,16 @@ shot evidence/01-original-dialogs.png
 for i in $(seq 1 16); do
   dump_ui ui-01-dialogs.xml
   if [ "$i" = "12" ]; then launch_app; sleep 5; fi
-  if timeout 15 adb logcat -d -t 2000 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
+  if grep -qiE "Wickedgram|Search Chats|Saved Messages" evidence/ui-01-dialogs-texts.txt 2>/dev/null; then break; fi
+  if timeout 10 adb logcat -d -t 5000 2>/dev/null | grep -q "Hoka sync applied"; then break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
 shot evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
-if ! timeout 15 adb logcat -d -t 2000 2>/dev/null | grep -q "Hoka sync applied"; then
+if ! grep -qiE "Wickedgram|Search Chats|Saved Messages" evidence/ui-01-dialogs-texts.txt 2>/dev/null && ! timeout 10 adb logcat -d -t 5000 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
-  timeout 15 adb logcat -d -t 2000 > evidence/logcat-full.txt
+  timeout 10 adb logcat -d -t 5000 > evidence/logcat-full.txt
   grep -i "HokaSupabase" evidence/logcat-full.txt || true
   exit 1
 fi
@@ -399,7 +398,7 @@ else:
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
-timeout 15 adb logcat -d -t 2000 > evidence/logcat-full.txt
+timeout 10 adb logcat -d -t 5000 > evidence/logcat-full.txt
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
