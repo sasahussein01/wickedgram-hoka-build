@@ -52,7 +52,12 @@ public class HokaGiftCatalog {
     };
 
     public static boolean isCollectible(String slug) {
-        return collectibleRow(slug) != null;
+        if (collectibleRow(slug) != null) return true;
+        if (slug == null) return false;
+        for (String[] col : collectibleCollections()) {
+            if (col[0].equalsIgnoreCase(slug)) return true;
+        }
+        return false;
     }
 
     private static String[] collectibleRow(String slug) {
@@ -75,7 +80,66 @@ public class HokaGiftCatalog {
         return 900000000000000000L + (dbSlug.hashCode() & 0x3fffffffL);
     }
 
-    public static ArrayList<TL_stars.StarGift> buildGifts() {
+    private static ArrayList<TL_stars.StarGift> cachedGifts;
+
+    /** All 126 collectible collections from assets/hoka_gifts/collectibles.json
+     *  (original Fragment .tgs per collection, bundled in the APK). */
+    public static ArrayList<String[]> collectibleCollections() {
+        ArrayList<String[]> out = new ArrayList<>();
+        try {
+            Context ctx = ApplicationLoader.applicationContext;
+            if (ctx == null) return out;
+            try (InputStream in = ctx.getAssets().open("hoka_gifts/collectibles.json")) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                JSONArray arr = new JSONArray(bos.toString("UTF-8"));
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    out.add(new String[]{o.getString("slug"), o.getString("title"),
+                            String.valueOf(o.optInt("num", 1)), o.getString("asset")});
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static long collectiblePrice(String title) {
+        switch (title) {
+            case "Plush Pepe": case "Algorithm Cup": case "Intelligence Cup":
+                return 2000;
+            case "Precious Peach": case "Durov's Cap":
+            case "Durov's Glasses": case "Heart Locket":
+                return 1000;
+            case "Resistance Dog": case "Scared Cat": case "Heroic Helmet":
+                return 500;
+            case "Vice Cream":
+                return 75;
+            default:
+                return 100;
+        }
+    }
+
+    // Professional backdrop palettes (center, edge, pattern, text) rotated
+    // per collection so every collectible sheet has its own original-style
+    // coloured backdrop behind the Fragment animation.
+    private static final String[][] BACKDROPS = {
+            {"FF6FB7F2", "FF3E7BD6", "FF2B5CA8", "FFFFFFFF"},
+            {"FFD96BC0", "FF8E3FA8", "FF6E2B8A", "FFFFFFFF"},
+            {"FF7ED6A5", "FF3FA873", "FF2B7A52", "FFFFFFFF"},
+            {"FFF2C46F", "FFD68A3E", "FFA85E2B", "FFFFFFFF"},
+            {"FFF28B82", "FFD64545", "FFA82B2B", "FFFFFFFF"},
+            {"FF9AA8F2", "FF5E6AD6", "FF3E4AA8", "FFFFFFFF"},
+            {"FF6FD6D0", "FF3EA8A3", "FF2B7A76", "FFFFFFFF"},
+            {"FFC4A6F2", "FF8A5ED6", "FF653EA8", "FFFFFFFF"},
+            {"FFF2E36F", "FFD6B83E", "FFA88A2B", "FF333333"},
+            {"FF8BD66F", "FF5EA83E", "FF427A2B", "FFFFFFFF"},
+            {"FFF2A66F", "FFD6763E", "FFA8542B", "FFFFFFFF"},
+            {"FF6F8BF2", "FF3E5ED6", "FF2B42A8", "FFFFFFFF"},
+    };
+
+    public static synchronized ArrayList<TL_stars.StarGift> buildGifts() {
+        if (cachedGifts != null) return new ArrayList<>(cachedGifts);
         ArrayList<TL_stars.StarGift> out = new ArrayList<>();
         for (String[] row : HokaStars.LOCAL_CATALOG) {
             String[] col = collectibleRow(row[0]);
@@ -103,7 +167,27 @@ public class HokaGiftCatalog {
             gift.sticker = HokaStickers.giftDocument(row[3], row[2], realId);
             out.add(gift);
         }
-        return out;
+        // v10: every collectible collection (126), original Fragment file,
+        // in the same original GiftSheet after the 11 regular gifts and
+        // Ava's five named collectibles.
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (TL_stars.StarGift g : out) {
+            if (g.slug != null) seen.add(g.slug.toLowerCase(Locale.US));
+        }
+        for (String[] col : collectibleCollections()) {
+            if (seen.contains(col[0].toLowerCase(Locale.US))) continue;
+            String[] palette = BACKDROPS[Math.abs(col[0].hashCode()) % BACKDROPS.length];
+            String[] row = {col[0], col[1] + " #" + col[2], "🎁", col[3],
+                    String.valueOf(collectiblePrice(col[1]))};
+            String[] traits = {col[0], col[0], col[1], col[2], "", "", "",
+                    "0", "0", "0", "0", "0",
+                    palette[0], palette[1], palette[2], palette[3]};
+            out.add(buildCollectible(row, traits));
+        }
+        cachedGifts = out;
+        android.util.Log.d(HokaApi.TAG, "Hoka gift catalog built: " + out.size()
+                + " gifts (11 regular + collectibles)");
+        return new ArrayList<>(out);
     }
 
     private static TL_stars.TL_starGiftUnique buildCollectible(String[] row, String[] col) {
