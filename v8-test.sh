@@ -247,11 +247,11 @@ echo "send tap -> $SEND_XY"
 if true; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
-  adb shell input tap $((W*92/100)) $((H*60/100))
+  adb shell input tap $((W*92/100)) $((H*94/100))
 elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
   W=${SIZE%x*}; H=${SIZE#*x}
-  adb shell input tap $((W*92/100)) $((H*60/100))
+  adb shell input tap $((W*92/100)) $((H*94/100))
 fi
 sleep 8
 shot evidence/04-original-chat-sent.png
@@ -364,7 +364,7 @@ echo "emoji input tap -> $EDIT_XY"
 sleep 3
 adb shell cmd clipboard set -t text/plain "هلا بيكم" || adb shell cmd clipboard set "هلا بيكم" || true
 sleep 1
-adb shell input swipe $EDIT_XY $EDIT_XY 700; sleep 2; dump_ui ui-07c2-paste.xml; tap_text evidence/ui-07c2-paste.xml "Paste" || tap_text evidence/ui-07c2-paste.xml "لصق" || true
+adb shell input keyevent 279; sleep 2; dump_ui ui-07c2-paste.xml; grep -q "هلا" evidence/ui-07c2-paste.xml && echo PASTE_OK || echo PASTE_MISSING
 sleep 3
 dump_ui ui-07c2-emoji-text-input.xml
 grep -o 'class="android.widget.EditText"[^>]*' evidence/ui-07c2-emoji-text-input.xml | head -2 || true
@@ -385,7 +385,7 @@ for node in re.finditer(r'<node[^>]*>', xml):
 PYEOF
 )
 echo "emoji send tap -> $SEND_XY"
-if [ -n "$SEND_XY" ]; then adb shell input tap $SEND_XY; else adb shell input tap $((W*92/100)) $((H*60/100)); fi
+if [ -n "$SEND_XY" ]; then adb shell input tap $SEND_XY; else adb shell input tap $((W*92/100)) $((H*94/100)); fi
 sleep 8
 adb shell input keyevent 4
 sleep 2
