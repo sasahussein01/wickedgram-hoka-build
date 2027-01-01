@@ -24,6 +24,10 @@ adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
 adb logcat -c
 
+shot() {
+  adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
+  adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
+}
 launch_app() {
   adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
     -n "$PKG/org.telegram.ui.LaunchActivity"
@@ -110,7 +114,7 @@ test -f evidence/hoka_session.xml
 # First launch creates app data, then inject the session and relaunch.
 launch_app
 sleep 10
-adb exec-out screencap -p > evidence/00-login-new-style.png
+shot evidence/00-login-new-style.png
 dump_ui ui-00-login.xml
 adb shell am force-stop "$PKG"
 adb push evidence/hoka_session.xml /data/local/tmp/hoka_session.xml
@@ -137,7 +141,7 @@ sleep 15
 dump_ui ui-00-permission.xml
 tap_text evidence/ui-00-permission.xml "Allow" || true
 sleep 3
-adb exec-out screencap -p > evidence/01-original-dialogs.png
+shot evidence/01-original-dialogs.png
 for i in $(seq 1 24); do
   dump_ui ui-01-dialogs.xml
   if [ "$i" = "12" ]; then launch_app; sleep 5; fi
@@ -145,7 +149,7 @@ for i in $(seq 1 24); do
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
-adb exec-out screencap -p > evidence/01-original-dialogs.png
+shot evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
 if ! adb logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
@@ -167,7 +171,7 @@ else
   sleep 8
 fi
 sleep 6
-adb exec-out screencap -p > evidence/02-original-chat.png
+shot evidence/02-original-chat.png
 dump_ui ui-02-chat.xml
 cat evidence/ui-02-chat-texts.txt
 
@@ -192,7 +196,7 @@ echo "input field tap -> $TAP_X $TAP_Y"
 sleep 2
 adb shell input text "$MSG"
 sleep 2
-adb exec-out screencap -p > evidence/03-original-chat-typed.png
+shot evidence/03-original-chat-typed.png
 dump_ui ui-03-typed.xml
 # Send button: content-desc Send/إرسال, else bottom corner opposite the field start.
 # Send button node bounds include the attach area; tap its far end.
@@ -220,7 +224,7 @@ elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   adb shell input tap $((W*92/100)) $((H*60/100))
 fi
 sleep 8
-adb exec-out screencap -p > evidence/04-original-chat-sent.png
+shot evidence/04-original-chat-sent.png
 dump_ui ui-04-sent.xml
 cat evidence/ui-04-sent-texts.txt
 
@@ -231,19 +235,19 @@ W=${SIZE%x*}; H=${SIZE#*x}
 # Emoji button sits at the LEFT edge of the original input bar (keyboard open).
 adb shell input tap $((W*8/100)) $((H*60/100))
 sleep 4
-adb exec-out screencap -p > evidence/05-sticker-panel.png
+shot evidence/05-sticker-panel.png
 dump_ui ui-05-stickers.xml
 # Switch to stickers tab if labelled, then tap first sticker cell area.
 tap_text evidence/ui-05-stickers.xml "الملصقات" || tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
 sleep 3
-adb exec-out screencap -p > evidence/06-stickers-tab.png
+shot evidence/06-stickers-tab.png
 dump_ui ui-06-stickers.xml
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400
 sleep 2
-adb exec-out screencap -p > evidence/06b-stickers-scrolled.png
+shot evidence/06b-stickers-scrolled.png
 adb shell input tap $((W*14/100)) $((H*78/100))
 sleep 6
-adb exec-out screencap -p > evidence/07-chat-after-sticker.png
+shot evidence/07-chat-after-sticker.png
 dump_ui ui-07-after-sticker.xml
 adb shell input keyevent 4
 sleep 2
@@ -256,13 +260,13 @@ sleep 4
 dump_ui ui-07b-panel.xml
 tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*94/100))
 sleep 4
-adb exec-out screencap -p > evidence/07b0-emoji-panel-top.png
+shot evidence/07b0-emoji-panel-top.png
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
-adb exec-out screencap -p > evidence/07b1-emoji-categories.png
+shot evidence/07b1-emoji-categories.png
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
 adb shell input tap $((W*92/100)) $((H*65/100)); sleep 3
 for i in $(seq 1 6); do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*65/100)) 300; sleep 1; done
-adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
+shot evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
 # Tap a premium emoji cell in the grid (inserts into the original input).
@@ -270,7 +274,7 @@ adb shell input tap $((W*14/100)) $((H*72/100))
 sleep 3
 adb shell input tap $((W*30/100)) $((H*72/100))
 sleep 3
-adb exec-out screencap -p > evidence/07c-emoji-typed.png
+shot evidence/07c-emoji-typed.png
 dump_ui ui-07c-emoji-typed.xml
 # Send the premium-emoji message.
 SEND_XY=$(python3 - <<'PYEOF'
@@ -291,19 +295,19 @@ adb shell input tap $((W*92/100)) $((H*60/100))
 sleep 8
 adb shell input keyevent 4
 sleep 2
-adb exec-out screencap -p > evidence/07d-message-premium-emoji.png
+shot evidence/07d-message-premium-emoji.png
 dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
 # --- Star reaction: long-press message, reactions bar, star sheet ---
 adb shell input swipe $((W*50/100)) $((H*55/100)) $((W*50/100)) $((H*55/100)) 900
 sleep 3
-adb exec-out screencap -p > evidence/07e-reactions-bar.png
+shot evidence/07e-reactions-bar.png
 dump_ui ui-07e-reactions.xml
 cat evidence/ui-07e-reactions-texts.txt || true
 tap_text evidence/ui-07e-reactions.xml "⭐" || adb shell input tap $((W*88/100)) $((H*38/100))
 sleep 4
-adb exec-out screencap -p > evidence/07f-star-reaction-sheet.png
+shot evidence/07f-star-reaction-sheet.png
 dump_ui ui-07f-star-sheet.xml
 cat evidence/ui-07f-star-sheet-texts.txt || true
 adb shell input keyevent 4
@@ -321,7 +325,7 @@ if grep -q 'text="Gmail"' evidence/ui-08-dialogs-again.xml; then launch_app; sle
 tap_text evidence/ui-08-dialogs-again.xml "Settings" || adb shell input tap $((W*60/100)) $((H*94/100))
 sleep 6
 dump_ui ui-08a-profile.xml
-adb exec-out screencap -p > evidence/08-settings.png
+shot evidence/08-settings.png
 dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog)
@@ -330,7 +334,7 @@ sleep 6
 adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*55/100)) 500; sleep 2
 adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*55/100)) 500
 sleep 4
-adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
+shot evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
 cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
@@ -340,7 +344,7 @@ adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-185
 sleep 8
 dump_ui ui-08c1-collectible.xml
 if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true; sleep 8; fi
-adb exec-out screencap -p > evidence/08c-collectible-detail.png
+shot evidence/08c-collectible-detail.png
 dump_ui ui-08c-collectible.xml
 cat evidence/ui-08c-collectible-texts.txt || true
 adb shell input keyevent 4
@@ -351,7 +355,7 @@ adb shell cmd uimode night yes || true
 adb shell am force-stop "$PKG"
 launch_app
 sleep 12
-adb exec-out screencap -p > evidence/09-dialogs-dark-style.png
+shot evidence/09-dialogs-dark-style.png
 dump_ui ui-09-dark.xml
 adb shell cmd uimode night no || true
 
