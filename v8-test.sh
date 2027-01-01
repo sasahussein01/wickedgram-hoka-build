@@ -399,21 +399,33 @@ for dur in 650 500 800; do
 done
 shot evidence/07e-reactions-bar.png
 cat evidence/ui-07e-reactions-texts.txt || true
-if tap_text evidence/ui-07e-reactions.xml "⭐"; then echo "STAR_TAPPED"; else echo "STAR_NOT_IN_REACTIONS_BAR"; adb shell input tap $((W*88/100)) $((H*38/100)); fi
-sleep 4
+# Star is first in the original reactions bar (above the menu popup).
+STAR_XY=$(python3 - <<'PYEOF'
+import re
+xml=open('evidence/ui-07e-reactions.xml',encoding='utf-8',errors='replace').read()
+ys=[]
+for node in re.finditer(r'<node[^>]*>',xml):
+    n=node.group(0)
+    if 'text="Unknown error"' in n or 'text="تحويل"' in n or 'text="Translate"' in n:
+        b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n)
+        if b: ys.append(int(b.group(2)))
+print(110, (min(ys)-75) if ys else 1150)
+PYEOF
+)
+echo "star tap -> $STAR_XY"
+if tap_text evidence/ui-07e-reactions.xml "⭐"; then echo "STAR_TAPPED_TEXT"; else adb shell input tap $STAR_XY; echo "STAR_TAPPED_BAR"; fi
+sleep 3
 shot evidence/07f-star-reaction-sheet.png
 dump_ui ui-07f-star-sheet.xml
 cat evidence/ui-07f-star-sheet-texts.txt || true
-# Commit the star reaction if the original sheet opened (gold badge proof).
-if grep -qiE "stars|نجوم|supporters|داعمين" evidence/ui-07f-star-sheet.xml; then
-  tap_text evidence/ui-07f-star-sheet.xml "إرسال" || tap_text evidence/ui-07f-star-sheet.xml "Send" || adb shell input tap $((W*50/100)) $((H*92/100))
-  sleep 6
-  shot evidence/07g-star-reaction-gold.png
-  dump_ui ui-07g-gold.xml
-  cat evidence/ui-07g-gold-texts.txt || true
-else
-  echo "STAR_SHEET_NOT_OPENED"
-fi
+# Gold badge is optimistic during the 5s undo window; shot it, then wait
+# for commit (Hoka ledger) and shot the settled gold count.
+shot evidence/07g-star-reaction-gold.png
+sleep 9
+shot evidence/07h-star-reaction-committed.png
+dump_ui ui-07h-gold.xml
+cat evidence/ui-07h-gold-texts.txt || true
+timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -iE "paid reaction|star_reaction|Hoka state" | tail -5 || true
 adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
@@ -442,7 +454,7 @@ shot evidence/08b0-gifts-sheet-open.png || { ensure_alive gifts-retry; shot evid
 dump_ui ui-08b0-gifts.xml
 cat evidence/ui-08b0-gifts-texts.txt || true
 for i in 1 2 3; do
-  adb shell input swipe $((W*50/100)) $((H*97/100)) $((W*50/100)) $((H*40/100)) 800; sleep 3
+  adb shell input swipe $((W*50/100)) $((H*94/100)) $((W*50/100)) $((H*40/100)) 800; sleep 3
   dump_ui ui-08b-gifts.xml
   if grep -qiE "stars|نجوم|gift|هدية|balance|رصيد" evidence/ui-08b-gifts.xml; then echo "GIFTS_SHEET_EXPANDED"; break; fi
   echo "gifts sheet not expanded yet ($i)"
@@ -451,18 +463,38 @@ sleep 4
 shot evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
 cat evidence/ui-08b-gifts-texts.txt || true
-# Collectible detail page (original StarGiftSheet) via t.me/nft link
-adb shell input keyevent 4
-sleep 2
+# Collectible detail page (original StarGiftSheet) via t.me/nft link.
+# Close any sheet first (gifts sheet peek survives Home/relaunch and
+# swallows the link), then deliver the intent to LaunchActivity
+# explicitly, expand the sheet from 94% (97% is the Home gesture).
 adb shell input keyevent 4; sleep 2
-tap_text evidence/ui-08-settings.xml "Chats" || adb shell input tap $((W*20/100)) $((H*94/100)); sleep 4
+adb shell input keyevent 4; sleep 2
+launch_app; sleep 6
+adb shell input keyevent 4; sleep 2
+dump_ui ui-08c0-before-collectible.xml
+cat evidence/ui-08c0-before-collectible-texts.txt || true
 ensure_alive before-collectible
-adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true
-sleep 10
+adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -n "$PKG/org.telegram.ui.LaunchActivity" || true
+sleep 8
 shot evidence/08c0-collectible-https.png
-ensure_alive after-collectible-link
 dump_ui ui-08c1-collectible.xml
-if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d 'tg://nft?slug=PlushPepe-1852' -p "$PKG" || true; sleep 10; ensure_alive collectible-retry; dump_ui ui-08c1-collectible.xml; fi
+cat evidence/ui-08c1-collectible-texts.txt || true
+if ! grep -qiE "Plush|1852|Hue Jester" evidence/ui-08c1-collectible.xml; then
+  echo "https nft sheet not visible, expanding from 94%"
+  adb shell input swipe $((W*50/100)) $((H*94/100)) $((W*50/100)) $((H*35/100)) 800; sleep 3
+  dump_ui ui-08c1-collectible.xml
+  cat evidence/ui-08c1-collectible-texts.txt || true
+fi
+if ! grep -qiE "Plush|1852|Hue Jester" evidence/ui-08c1-collectible.xml; then
+  echo "trying tg:// nft link"
+  adb shell am start -a android.intent.action.VIEW -d 'tg://nft?slug=PlushPepe-1852' -n "$PKG/org.telegram.ui.LaunchActivity" || true
+  sleep 8
+  adb shell input swipe $((W*50/100)) $((H*94/100)) $((W*50/100)) $((H*35/100)) 800; sleep 3
+  dump_ui ui-08c1-collectible.xml
+  cat evidence/ui-08c1-collectible-texts.txt || true
+fi
+timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -i "Hoka nft" | tail -5 || true
+ensure_alive after-collectible-link
 shot evidence/08c-collectible-detail.png || { ensure_alive collectible-shot-retry; shot evidence/08c-collectible-detail.png || true; }
 dump_ui ui-08c-collectible.xml
 cat evidence/ui-08c-collectible-texts.txt || true
@@ -515,6 +547,54 @@ if isinstance(rows3, list) and rows3:
     print("EMOJI_ON_SERVER_OK", rows3[0]["created_at"])
 else:
     print("EMOJI_ON_SERVER_MISSING")
+# --- Live stars/gifts/admin/announcements verify (authenticated) ---
+import urllib.error
+tok = s["access_token"]
+def req2(method, path, body=None):
+    try:
+        return req(method, path, body, token=tok)
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, raw[:300]
+code, state = req2("POST", "/rest/v1/rpc/hoka_my_state", {})
+print("LIVE my_state", code, state)
+balance = state.get("balance", 0) if isinstance(state, dict) else 0
+code, catalog = req2("GET", "/rest/v1/gift_catalog?select=id,price_stars&active=eq.true&order=sort.asc")
+print("LIVE gift_catalog", code, len(catalog) if isinstance(catalog, list) else catalog)
+code, ann = req2("GET", "/rest/v1/system_announcements?select=id,body&order=created_at.desc&limit=5")
+print("LIVE announcements", code, len(ann) if isinstance(ann, list) else ann)
+if code == 403:
+    print("ANNOUNCEMENTS_403_FAIL")
+else:
+    print("ANNOUNCEMENTS_NO_403_OK")
+code, stats = req2("POST", "/rest/v1/rpc/hoka_admin_stats", {})
+print("LIVE admin_stats (non-admin must be denied)", code, str(stats)[:200])
+peers = json.load(open("evidence/peers.json"))
+peer = next((x["id"] for x in peers if x.get("id")), None)
+if balance >= 16 and peer:
+    code, out = req2("POST", "/rest/v1/rpc/hoka_send_gift",
+                     {"p_receiver": peer, "p_gift": "5170145012310081615",
+                      "p_message": "v8 gate gift", "p_anonymous": False})
+    print("LIVE send_gift", code, out)
+    print("GIFT_SEND_OK" if code == 200 else "GIFT_SEND_FAIL")
+    code, out = req2("POST", "/rest/v1/rpc/hoka_star_reaction",
+                     {"p_message_ref": "gate:" + msg, "p_receiver": peer,
+                      "p_amount": 1, "p_show_top": True})
+    print("LIVE star_reaction", code, out)
+    print("STAR_REACTION_SEND_OK" if code == 200 else "STAR_REACTION_SEND_FAIL")
+    code, state2 = req2("POST", "/rest/v1/rpc/hoka_my_state", {})
+    print("LIVE balance after", balance, "->",
+          state2.get("balance") if isinstance(state2, dict) else state2)
+else:
+    print("LIVE stars/gift send SKIPPED balance", balance,
+          "(test account needs admin grant; RPCs reachable above)")
+    code, out = req2("POST", "/rest/v1/rpc/hoka_send_gift",
+                     {"p_receiver": peer, "p_gift": "5170145012310081615",
+                      "p_message": None, "p_anonymous": False})
+    print("LIVE send_gift insufficient-balance probe", code, str(out)[:200])
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
@@ -529,6 +609,6 @@ cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
 cat evidence/logcat-fatal.txt
 ls -la evidence/
-for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
+for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
   if [ -s "evidence/$f" ]; then echo "EVIDENCE_PRESENT $f $(stat -c%s evidence/$f)"; else echo "EVIDENCE_MISSING $f"; fi
 done | tee evidence/evidence-check.txt
