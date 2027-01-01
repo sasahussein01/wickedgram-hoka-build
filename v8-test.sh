@@ -171,7 +171,7 @@ dump_ui ui-02-chat.xml
 cat evidence/ui-02-chat-texts.txt
 
 # --- Send from the original input field ---
-MSG="HokaV4OriginalChat$(date +%s)"
+MSG="HokaV8Chat$(date +%s | tail -c 7)"
 echo "$MSG" > evidence/sent-message.txt
 # Tap the message EditText (largest editable near the bottom).
 python3 - <<'PY' > evidence/tap.txt
@@ -319,7 +319,7 @@ cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog)
 tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || true
 sleep 6
-adb shell input swipe $((W*50/100)) $((H*97/100)) $((W*50/100)) $((H*45/100)) 500
+adb shell input swipe $((W*50/100)) $((H*92/100)) $((W*50/100)) $((H*45/100)) 500
 sleep 4
 adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
@@ -360,7 +360,7 @@ def req(method, path, body=None, token=None):
 code, s = req("POST", "/auth/v1/token?grant_type=password",
               {"email": os.environ["HOKA_TEST_EMAIL"],
                "password": os.environ["HOKA_TEST_PASSWORD"]})
-q = "/rest/v1/direct_messages?select=id,body,created_at&body=like." + urllib.parse.quote(msg[:24] + "%") + "&order=created_at.desc&limit=5"
+q = "/rest/v1/direct_messages?select=id,body,created_at&body=like." + urllib.parse.quote(msg[:14] + "%") + "&order=created_at.desc&limit=5"
 code, rows = req("GET", q, token=s["access_token"])
 print("server verify HTTP", code, "rows", len(rows) if isinstance(rows, list) else rows)
 if isinstance(rows, list) and rows:
