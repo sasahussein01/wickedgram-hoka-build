@@ -1,0 +1,130 @@
+[
+ {
+  "dir": "effect_emoji",
+  "title": "Effect Emoji",
+  "short_name": "effect_emoji",
+  "count": 50,
+  "bytes": 228237,
+  "bundled": true
+ },
+ {
+  "dir": "finance_emoji",
+  "title": "Finance Emoji",
+  "short_name": "finance_emoji",
+  "count": 60,
+  "bytes": 346369,
+  "bundled": true
+ },
+ {
+  "dir": "flame_emoji",
+  "title": "Flame Emoji",
+  "short_name": "flame_emoji",
+  "count": 40,
+  "bytes": 786965,
+  "bundled": true
+ },
+ {
+  "dir": "mashup_emoji",
+  "title": "Mashup Emoji",
+  "short_name": "mashup_emoji",
+  "count": 120,
+  "bytes": 738177,
+  "bundled": true
+ },
+ {
+  "dir": "neon_emoji",
+  "title": "Neon Emoji",
+  "short_name": "neon_emoji",
+  "count": 20,
+  "bytes": 546264,
+  "bundled": true
+ },
+ {
+  "dir": "ninny_emoji",
+  "title": "Ninny Emoji",
+  "short_name": "ninny_emoji",
+  "count": 45,
+  "bytes": 632223,
+  "bundled": true
+ },
+ {
+  "dir": "pennant_emoji",
+  "title": "Pennant Emoji",
+  "short_name": "pennant_emoji",
+  "count": 60,
+  "bytes": 2260433,
+  "bundled": true
+ },
+ {
+  "dir": "sm_emoji",
+  "title": "Sm Emoji",
+  "short_name": "sm_emoji",
+  "count": 37,
+  "bytes": 67047,
+  "bundled": true
+ },
+ {
+  "dir": "developer",
+  "title": "Developer Emojis",
+  "short_name": "developer",
+  "count": 66,
+  "bytes": 125946,
+  "bundled": true
+ },
+ {
+  "dir": "minecraft",
+  "title": "Meme Minecraft",
+  "short_name": "minecraft",
+  "count": 69,
+  "bytes": 1822872,
+  "bundled": true
+ },
+ {
+  "dir": "abc_text_red",
+  "title": "ABC Text Red",
+  "short_name": "abc_text_red",
+  "count": 52,
+  "bytes": 598662,
+  "bundled": true
+ },
+ {
+  "dir": "bloody_font",
+  "title": "Bloody Font Emoji",
+  "short_name": "bloody_font",
+  "count": 60,
+  "bytes": 1059108,
+  "bundled": true
+ },
+ {
+  "dir": "star_emoji",
+  "title": "Star Emoji",
+  "short_name": "star_emoji",
+  "count": 40,
+  "bytes": 1454618,
+  "bundled": true
+ },
+ {
+  "dir": "alien_emoji",
+  "title": "Alien Emoji",
+  "short_name": "alien_emoji",
+  "count": 51,
+  "bytes": 1351704,
+  "bundled": true
+ },
+ {
+  "dir": "hlfgx66666",
+  "title": "hlfgx66666",
+  "short_name": "hlfgx66666",
+  "count": 122,
+  "bytes": 1549844,
+  "bundled": true
+ },
+ {
+  "dir": "verification_pack",
+  "title": "Verification Emoji",
+  "short_name": "verification_pack",
+  "count": 152,
+  "bytes": 1154138,
+  "bundled": true
+ }
+]
