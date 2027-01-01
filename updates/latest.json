@@ -1,17 +1,17 @@
 {
-  "hokaVersion": 8,
-  "versionName": "8.0-hoka",
-  "notesAr": "إصلاح الاتصال، ملصقات وإيموجي بريميوم في اللوحة الأصلية، هدايا تلجرام الأصلية بنفس الأسعار والتحركات ونجوم على سيرفرك، لوحة مطور لحسابك فقط، وإصلاح الإعدادات، بستايل تلجرام الأصلي.",
+  "hokaVersion": 9,
+  "versionName": "9.0-hoka",
+  "notesAr": "إصلاح وصول الإيموجي المميز كما هو لكل المستقبلين، وإصلاح اللاج والتقطيع عند فتح المحادثات، وتحسين حزم الإيموجي المميز، بستايل تلجرام الأصلي.",
   "apks": {
     "arm64-v8a": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v8/wickedgram-hoka-v8-arm64-v8a.apk",
-      "sha256": "224f8fe9012fbbabc481b81b08416eda6327bc3d2b6beffd3cac042af96b4b43",
-      "size": 93355937
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v9/wickedgram-hoka-v9-arm64-v8a.apk",
+      "sha256": "b36fdbf0fe8782e6cb7ff20cb49fe7b92b110092cf58e2cc9f47b62425f0f12c",
+      "size": 93356961
     },
     "x86_64": {
-      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v8/wickedgram-hoka-v8-x86_64.apk",
-      "sha256": "99191cda42375a5aff7650544b2bffd9a99a6e033d95a7a3a0aac09dea0a1644",
-      "size": 93933615
+      "url": "https://github.com/sasahussein01/wickedgram-hoka-build/releases/download/hoka-v9/wickedgram-hoka-v9-x86_64.apk",
+      "sha256": "baf07eb516ecc824f2ebe7efb0a59c6c495975d95875f8e3bb819d8b85c800e2",
+      "size": 93934839
     }
   }
 }
