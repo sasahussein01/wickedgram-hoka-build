@@ -155,7 +155,7 @@ fi
 echo "ORIGINAL_DIALOGS_REACHED"
 
 # --- Open a real conversation in the original ChatActivity ---
-PEER_NAME=$(python3 -c "import json; p=json.load(open('evidence/peers.json')); print(p[0].get('display_name') or p[0].get('username') or '')")
+PEER_NAME=$(python3 -c "import json; p=json.load(open('evidence/peers.json')); print(next((x.get('display_name') or x.get('username') or '' for x in p if 'Test' not in (x.get('display_name') or '')), ''))")
 echo "peer name: $PEER_NAME"
 if [ -n "$PEER_NAME" ] && tap_text evidence/ui-01-dialogs.xml "$PEER_NAME"; then
   sleep 8
@@ -233,7 +233,7 @@ sleep 4
 adb exec-out screencap -p > evidence/05-sticker-panel.png
 dump_ui ui-05-stickers.xml
 # Switch to stickers tab if labelled, then tap first sticker cell area.
-tap_text evidence/ui-05-stickers.xml "الملصقات" || tap_text evidence/ui-05-stickers.xml "Stickers" || true
+tap_text evidence/ui-05-stickers.xml "الملصقات" || tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
 sleep 3
 adb exec-out screencap -p > evidence/06-stickers-tab.png
 dump_ui ui-06-stickers.xml
@@ -255,6 +255,7 @@ sleep 4
 dump_ui ui-07b-panel.xml
 tap_text evidence/ui-07b-panel.xml "الرموز التعبيرية" || adb shell input tap $((W*33/100)) $((H*94/100))
 sleep 4
+for i in 1 2 3 4 5 6; do adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*68/100)) 350; sleep 1; done
 adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
@@ -318,10 +319,14 @@ cat evidence/ui-08-settings-texts.txt || true
 # Gifts & stars sheet (original GiftSheet, Hoka catalog)
 tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || true
 sleep 6
+adb shell input swipe $((W*50/100)) $((H*97/100)) $((W*50/100)) $((H*45/100)) 500
+sleep 4
 adb exec-out screencap -p > evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
 cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
+adb shell input keyevent 4
+sleep 2
 adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || adb shell am start -a android.intent.action.VIEW -d "tg://resolve?domain=nft" -p "$PKG" || true
 sleep 8
 adb exec-out screencap -p > evidence/08c-collectible-detail.png
