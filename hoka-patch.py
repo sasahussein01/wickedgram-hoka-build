@@ -99,9 +99,8 @@ def media(src):
             for (TLRPC.TL_messages_stickerSet s : stickerSets[type]) {
                 if (s.set != null && set.set != null && s.set.id == set.set.id) present = true;
             }
-            // Bundled packs first, remote/on-demand packs after them, so the
-            // panel opens on a pack whose files are already on device.
-            if (!present) stickerSets[type].add(set);
+            if (present) return; // ANR fix: no rebuild/notification storm
+            stickerSets[type].add(set);
         }
         // Register as installed: EmojiView filters emoji packs by
         // isStickerPackInstalled(), which reads installedStickerSetsById;
