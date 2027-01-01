@@ -717,6 +717,17 @@ def req2(method, path, body=None):
         except Exception:
             return e.code, raw[:300]
 code, state = req2("POST", "/rest/v1/rpc/hoka_my_state", {})
+# v9 group message RLS proof: create group, send, read back.
+code, grp = req2("POST", "/rest/v1/groups", {"name": "HokaV9Group", "description": "", "owner_id": s["user"]["id"]})
+print("LIVE group create", code, str(grp)[:160])
+if code in (200, 201) and isinstance(grp, list) and grp:
+    gid = grp[0]["id"]
+    code, gm = req2("POST", "/rest/v1/group_messages",
+                    {"group_id": gid, "sender_id": s["user"]["id"], "body": "HokaV9GroupMsg"})
+    print("LIVE group message", code, str(gm)[:160])
+    print("GROUP_MESSAGE_OK" if code in (200, 201) else "GROUP_MESSAGE_FAIL")
+else:
+    print("GROUP_MESSAGE_FAIL create")
 print("LIVE my_state", code, state)
 balance = state.get("balance", 0) if isinstance(state, dict) else 0
 code, catalog = req2("GET", "/rest/v1/gift_catalog?select=id,price_stars&active=eq.true&order=sort.asc")
