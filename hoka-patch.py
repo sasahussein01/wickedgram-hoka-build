@@ -664,6 +664,9 @@ patch("org/telegram/ui/Stars/StarGiftSheet.java", star_gift_sheet_hoka, "collect
 # 19) Resale/collectibles list (ORIGINAL ResaleGiftsFragment) fed by
 # the Hoka catalog instead of MTProto getResaleStarGifts.
 def resale_list_hoka(src):
+    for var in ("listView", "recyclerView", "universalRecyclerView", "list"):
+        src = src.replace(f"{var}.getChildCount()",
+                          f"({var} == null ? 0 : {var}.getChildCount())")
     return must_replace(src,
         """        public void load(boolean force) {
             if (loading || !force && endReached) return;""",
@@ -702,7 +705,14 @@ def resale_list_hoka(src):
                 totalCount = gifts.size();
                 endReached = true;
                 loading = false;
-                if (onUpdate != null) onUpdate.run(true);
+                // v9 crash fix: load() runs from init() before the
+                // UniversalRecyclerView exists; onUpdate -> updateList ->
+                // isLoadingVisible NPE'd on getChildCount (Ava 22:57).
+                // Defer until the fragment view is created.
+                if (onUpdate != null) {
+                    Runnable upd = () -> onUpdate.run(true);
+                    org.telegram.messenger.AndroidUtilities.runOnUIThread(upd, 600);
+                }
                 return;
             }
             if (loading || !force && endReached) return;""",
