@@ -26,8 +26,12 @@ adb shell settings put system system_locales ar-EG || true
 adb logcat -c
 
 shot() {
-  adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
-  adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
+  for i in 1 2 3; do
+    adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
+    adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
+    if [ -s "$1" ]; then return 0; fi
+    sleep 3
+  done
 }
 launch_app() {
   adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
@@ -235,15 +239,19 @@ dump_ui ui-05-chat-before-stickers.xml
 SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
 # Emoji button sits at the LEFT edge of the original input bar (keyboard open).
-adb shell input tap $((W*8/100)) $((H*60/100))
-sleep 4
+for i in 1 2 3; do
+  adb shell input tap $((W*8/100)) $((H*60/100))
+  sleep 4
+  dump_ui ui-05-stickers.xml
+  if grep -q 'text="Stickers"' evidence/ui-05-stickers.xml; then break; fi
+done
 shot evidence/05-sticker-panel.png
-dump_ui ui-05-stickers.xml
-# Switch to stickers tab if labelled, then tap first sticker cell area.
-tap_text evidence/ui-05-stickers.xml "الملصقات" || tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
-sleep 3
+# Switch to stickers tab (bottom tab bar of the original panel).
+tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
+sleep 4
 shot evidence/06-stickers-tab.png
 dump_ui ui-06-stickers.xml
+cat evidence/ui-06-stickers-texts.txt || true
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400
 sleep 2
 shot evidence/06b-stickers-scrolled.png
@@ -306,9 +314,9 @@ shot evidence/07d-message-premium-emoji.png
 dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
-# --- Star reaction: long-press an incoming message, reactions bar, star sheet ---
-adb shell input swipe $((W*25/100)) $((H*40/100)) $((W*25/100)) $((H*40/100)) 900
-sleep 3
+# --- Star reaction: long-press a real message bubble, reactions, star sheet ---
+adb shell input swipe $((W*65/100)) $((H*73/100)) $((W*65/100)) $((H*73/100)) 1200
+sleep 4
 shot evidence/07e-reactions-bar.png
 dump_ui ui-07e-reactions.xml
 cat evidence/ui-07e-reactions-texts.txt || true
@@ -335,10 +343,9 @@ dump_ui ui-08a-profile.xml
 shot evidence/08-settings.png
 dump_ui ui-08-settings.xml
 cat evidence/ui-08-settings-texts.txt || true
-# Gifts & stars sheet (original GiftSheet, Hoka catalog)
-adb shell input swipe $((W*50/100)) $((H*80/100)) $((W*50/100)) $((H*45/100)) 400; sleep 2
-dump_ui ui-08-settings.xml
-tap_text evidence/ui-08-settings.xml "الهدايا والنجوم ⭐" || adb shell input tap $((W*70/100)) $((H*75/100))
+# Gifts & stars sheet (original GiftSheet, Hoka catalog); row already
+# visible in the settings screenshot, tap it from that dump (no swipe).
+tap_text evidence/ui-08-settings.xml "الهدايا والنجوم" || adb shell input tap $((W*70/100)) $((H*75/100))
 sleep 6
 shot evidence/08b0-gifts-sheet-open.png
 dump_ui ui-08b0-gifts.xml
