@@ -421,7 +421,7 @@ ensure_alive after-gifts-tap
 shot evidence/08b0-gifts-sheet-open.png || { ensure_alive gifts-retry; shot evidence/08b0-gifts-sheet-open.png || true; }
 dump_ui ui-08b0-gifts.xml
 cat evidence/ui-08b0-gifts-texts.txt || true
-adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*45/100)) 600; sleep 2
+for i in 1 2 3; do adb shell input swipe $((W*50/100)) $((H*97/100)) $((W*50/100)) $((H*40/100)) 700; sleep 2; done
 sleep 4
 shot evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
