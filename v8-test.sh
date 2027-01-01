@@ -279,6 +279,8 @@ for i in 1 2 3; do
   echo "stickers tab not selected yet ($i)"
   cp evidence/ui-06-stickers.xml evidence/ui-05-stickers.xml
 done
+sleep 10
+adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 300; sleep 3
 shot evidence/06-stickers-tab.png
 cat evidence/ui-06-stickers-texts.txt || true
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400
@@ -320,10 +322,12 @@ shot evidence/07b0-emoji-panel-top.png
 # Original pack-tabs strip is pinned on top of the panel (pack icon
 # buttons, ~65% height): tap a pack icon -> grid jumps to that pack,
 # its title + grid below the strip. Then tap a different pack icon.
-adb shell input tap $((W*62/100)) $((H*652/1000)); sleep 4
+adb shell input tap $((W*62/100)) $((H*652/1000)); sleep 12
+adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 300; sleep 3
 shot evidence/07b2-pack-tab-tapped.png
 dump_ui ui-07b2-pack.xml
-adb shell input tap $((W*30/100)) $((H*652/1000)); sleep 4
+adb shell input tap $((W*30/100)) $((H*652/1000)); sleep 12
+adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 300; sleep 3
 shot evidence/07b3-other-pack-tab.png
 dump_ui ui-07b3-pack.xml
 # Scroll the grid a little: strip must stay pinned, title/grid below.
@@ -367,8 +371,24 @@ dump_ui ui-07d-emoji-message.xml
 cat evidence/ui-07d-emoji-message-texts.txt || true
 
 # --- Star reaction: long-press a real message bubble, reactions, star sheet ---
+dump_ui ui-07d2-before-star.xml
+BUBBLE=$(python3 - <<'PYEOF'
+import re
+xml=open('evidence/ui-07d2-before-star.xml',encoding='utf-8',errors='replace').read()
+best=None
+for node in re.finditer(r'<node[^>]*>',xml):
+    n=node.group(0)
+    if 'HokaV8Chat' in n:
+        b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n)
+        if b:
+            x1,y1,x2,y2=map(int,b.groups())
+            if best is None or y1>best[1]: best=((x1+x2)//2,(y1+y2)//2)
+print(f"{best[0]} {best[1]}" if best else "702 1752")
+PYEOF
+)
+echo "star long-press bubble -> $BUBBLE"
 for dur in 650 500 800; do
-  adb shell input swipe $((W*65/100)) $((H*73/100)) $((W*65/100)) $((H*73/100)) $dur
+  adb shell input swipe $BUBBLE $BUBBLE $dur
   sleep 4
   dump_ui ui-07e-reactions.xml
   if grep -q "Selected" evidence/ui-07e-reactions.xml; then
@@ -421,7 +441,12 @@ ensure_alive after-gifts-tap
 shot evidence/08b0-gifts-sheet-open.png || { ensure_alive gifts-retry; shot evidence/08b0-gifts-sheet-open.png || true; }
 dump_ui ui-08b0-gifts.xml
 cat evidence/ui-08b0-gifts-texts.txt || true
-for i in 1 2 3; do adb shell input swipe $((W*50/100)) $((H*97/100)) $((W*50/100)) $((H*40/100)) 700; sleep 2; done
+for i in 1 2 3; do
+  adb shell input swipe $((W*50/100)) $((H*97/100)) $((W*50/100)) $((H*40/100)) 800; sleep 3
+  dump_ui ui-08b-gifts.xml
+  if grep -qiE "stars|نجوم|gift|هدية|balance|رصيد" evidence/ui-08b-gifts.xml; then echo "GIFTS_SHEET_EXPANDED"; break; fi
+  echo "gifts sheet not expanded yet ($i)"
+done
 sleep 4
 shot evidence/08b-gifts-stars-sheet.png
 dump_ui ui-08b-gifts.xml
@@ -429,12 +454,15 @@ cat evidence/ui-08b-gifts-texts.txt || true
 # Collectible detail page (original StarGiftSheet) via t.me/nft link
 adb shell input keyevent 4
 sleep 2
+adb shell input keyevent 4; sleep 2
+tap_text evidence/ui-08-settings.xml "Chats" || adb shell input tap $((W*20/100)) $((H*94/100)); sleep 4
 ensure_alive before-collectible
 adb shell am start -a android.intent.action.VIEW -d "https://t.me/nft/PlushPepe-1852" -p "$PKG" || true
-sleep 8
+sleep 10
+shot evidence/08c0-collectible-https.png
 ensure_alive after-collectible-link
 dump_ui ui-08c1-collectible.xml
-if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d "tg://nft?slug=PlushPepe-1852" -p "$PKG" || true; sleep 8; ensure_alive collectible-retry; dump_ui ui-08c1-collectible.xml; fi
+if ! grep -qi "Plush" evidence/ui-08c1-collectible.xml; then adb shell am start -a android.intent.action.VIEW -d 'tg://nft?slug=PlushPepe-1852' -p "$PKG" || true; sleep 10; ensure_alive collectible-retry; dump_ui ui-08c1-collectible.xml; fi
 shot evidence/08c-collectible-detail.png || { ensure_alive collectible-shot-retry; shot evidence/08c-collectible-detail.png || true; }
 dump_ui ui-08c-collectible.xml
 cat evidence/ui-08c-collectible-texts.txt || true
