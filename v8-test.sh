@@ -297,6 +297,35 @@ dump_ui ui-07-after-sticker.xml
 adb shell input keyevent 4
 sleep 2
 
+
+# Tiny clipboard helper (test only) so Arabic text can be pasted.
+if [ ! -f /tmp/clip.apk ]; then
+  BT=$(ls -d $ANDROID_HOME/build-tools/* 2>/dev/null | sort -V | tail -1)
+  AJ=$(ls $ANDROID_HOME/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)
+  echo "clip helper BT=$BT AJ=$AJ"
+  mkdir -p /tmp/clip/src/com/hoka/clip /tmp/clip/classes
+  cat > /tmp/clip/AndroidManifest.xml <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hoka.clip">
+<application android:label="clip"><activity android:name=".MainActivity" android:exported="true"/></application></manifest>
+EOF
+  cat > /tmp/clip/src/com/hoka/clip/MainActivity.java <<'EOF'
+package com.hoka.clip;
+import android.app.Activity; import android.content.*; import android.os.Bundle;
+public class MainActivity extends Activity { protected void onCreate(Bundle b){ super.onCreate(b);
+ String t=getIntent().getStringExtra("text");
+ ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+ cm.setPrimaryClip(ClipData.newPlainText("hoka", t==null?"":t)); finish(); } }
+EOF
+  javac -cp "$AJ" -d /tmp/clip/classes /tmp/clip/src/com/hoka/clip/MainActivity.java && \
+  "$BT/d8" --lib "$AJ" --output /tmp/clip /tmp/clip/classes/com/hoka/clip/MainActivity.class && \
+  "$BT/aapt2" link -o /tmp/clip-unsigned.apk -I "$AJ" --manifest /tmp/clip/AndroidManifest.xml && \
+  (cd /tmp/clip && zip -q /tmp/clip-unsigned.apk classes.dex) && \
+  keytool -genkeypair -keystore /tmp/clip.keystore -storepass android -keypass android -alias clip -keyalg RSA -keysize 2048 -validity 365 -dname "CN=clip" >/dev/null 2>&1; \
+  "$BT/zipalign" -f 4 /tmp/clip-unsigned.apk /tmp/clip-aligned.apk && \
+  "$BT/apksigner" sign --ks /tmp/clip.keystore --ks-pass pass:android --key-pass pass:android --out /tmp/clip.apk /tmp/clip-aligned.apk && \
+  adb install -r /tmp/clip.apk && echo CLIP_HELPER_OK || echo CLIP_HELPER_FAIL
+fi
+
 # --- Premium emoji panel (original EmojiView emoji tab) + send message ---
 dump_ui ui-07a-before-emoji.xml
 if grep -q 'text="Gmail"' evidence/ui-07a-before-emoji.xml; then launch_app; sleep 10; dump_ui ui-07a-before-emoji.xml; tap_text evidence/ui-07a-before-emoji.xml "مصطفى حسين" || true; sleep 5; fi
@@ -319,6 +348,7 @@ for i in 1 2 3; do
   if grep -q 'text="الرموز التعبيرية"[^>]*selected="true"' evidence/ui-07b-panel.xml; then echo "EMOJI_TAB_SELECTED"; break; fi
 done
 shot evidence/07b0-emoji-panel-top.png
+shot evidence/07b-premium-emoji-panel.png
 # Original pack-tabs strip is pinned on top of the panel (pack icon
 # buttons, ~65% height): tap a pack icon -> grid jumps to that pack,
 # its title + grid below the strip. Then tap a different pack icon.
@@ -331,7 +361,7 @@ adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*78/100)) 30
 shot evidence/07b3-other-pack-tab.png
 dump_ui ui-07b3-pack.xml
 # Scroll the grid a little: strip must stay pinned, title/grid below.
-shot evidence/07b-premium-emoji-panel.png
+shot evidence/07b-pack-grid.png
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400; sleep 2
 shot evidence/07b-scrolled-panel.png
 dump_ui ui-07b-emoji-panel.xml
@@ -363,7 +393,9 @@ PYEOF
 echo "emoji input tap -> $EDIT_XY"
 [ -n "$EDIT_XY" ] && adb shell input tap $EDIT_XY
 sleep 3
-adb shell cmd clipboard set -t text/plain "هلا بيكم" || adb shell cmd clipboard set "هلا بيكم" || true
+adb shell am start -n com.hoka.clip/.MainActivity --es text "هلا بيكم" || true
+sleep 2
+adb shell input tap $EDIT_XY; sleep 2
 sleep 1
 adb shell input keyevent 279; sleep 2; dump_ui ui-07c2-paste.xml; grep -q "هلا" evidence/ui-07c2-paste.xml && echo PASTE_OK || echo PASTE_MISSING
 sleep 3
@@ -571,7 +603,7 @@ code3, rows3 = req("GET", q3, token=s["access_token"])
 print("emoji verify HTTP", code3, "rows", len(rows3) if isinstance(rows3, list) else rows3)
 if isinstance(rows3, list) and rows3:
     print("EMOJI_ON_SERVER_OK", rows3[0]["created_at"])
-    print("EMOJI_TEXT_ON_SERVER_OK" if any("هلا" in (r.get("content") or "") for r in rows3) else "EMOJI_TEXT_ON_SERVER_MISSING")
+    print("EMOJI_TEXT_ON_SERVER_OK" if any("هلا" in (r.get("body") or "") for r in rows3) else "EMOJI_TEXT_ON_SERVER_MISSING")
 else:
     print("EMOJI_ON_SERVER_MISSING")
 # --- Live stars/gifts/admin/announcements verify (authenticated) ---
