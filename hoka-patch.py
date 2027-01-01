@@ -947,6 +947,28 @@ def send_reaction_local(src):
 patch("org/telegram/messenger/SendMessagesHelper.java", send_reaction_local,
       "send reaction local")
 
+
+# 29) Deep links in Hoka mode: LaunchActivity drops tg:// / t.me links
+# when the MTProto client is not activated, which is always in Hoka
+# mode (nft collectible link silently stayed on dialogs/settings).
+def launch_links_hoka(src):
+    return must_replace(src,
+        "if (code != null || UserConfig.getInstance(currentAccount).isClientActivated()) {",
+        "if (code != null || org.telegram.messenger.hoka.HokaConfig.ENABLED"
+        " || UserConfig.getInstance(currentAccount).isClientActivated()) {",
+        "deep links in Hoka mode")
+patch("org/telegram/ui/LaunchActivity.java", launch_links_hoka, "deep links")
+
+# 30) No "Unknown error" seen-info row in Hoka mode (read receipts come
+# from Supabase, not MTProto getMessageReadParticipants).
+def seen_row_hoka(src):
+    src = src.replace("final boolean showMessageSeen =",
+        "final boolean showMessageSeen = !org.telegram.messenger.hoka.HokaConfig.ENABLED &&")
+    src = src.replace("final boolean showPrivateMessageSeen =",
+        "final boolean showPrivateMessageSeen = !org.telegram.messenger.hoka.HokaConfig.ENABLED &&")
+    return src
+patch("org/telegram/ui/ChatActivity.java", seen_row_hoka, "seen row")
+
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
 core = [f for f in failures if any(k in f for k in
