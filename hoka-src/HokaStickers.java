@@ -242,6 +242,16 @@ public class HokaStickers {
                             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
             }
+            if (doc.thumbs != null && doc.thumbs.isEmpty()) {
+                TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
+                thumb.type = "m"; thumb.w = 512; thumb.h = 512;
+                thumb.size = (int) file.length();
+                TLRPC.TL_fileLocationToBeDeprecated loc =
+                        new TLRPC.TL_fileLocationToBeDeprecated();
+                loc.volume_id = doc.id; loc.local_id = 1;
+                thumb.location = loc;
+                doc.thumbs.add(thumb);
+            }
             if (doc.thumbs != null) {
                 File imgDir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_IMAGE);
                 if (imgDir != null) {
