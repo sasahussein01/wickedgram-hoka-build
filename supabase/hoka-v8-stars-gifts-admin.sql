@@ -6,6 +6,83 @@
 --   Supabase uid cf82983a-d4fc-4a0e-b177-e32676eccbb8
 --   (= tg://user?id=15053536673956278 via the bridge id derivation)
 
+-- ---------- FIRST: schema-drift guard for pre-existing tables ----------
+-- Older deployments already have some of these tables with fewer columns.
+-- Add EVERY column used anywhere in this file (including legacy aliases
+-- name/emoji/price/tier/animation) before any create/insert/RPC runs.
+do $$
+declare
+  t text; c text; d text;
+  cols text[][] := array[
+    ['profiles','is_admin','boolean not null default false'],
+    ['profiles','is_banned','boolean not null default false'],
+    ['profiles','ban_reason','text'],
+    ['profiles','username','text'],
+    ['profiles','display_name','text'],
+    ['profiles','created_at','timestamptz default now()'],
+    ['gift_catalog','id','text'],
+    ['gift_catalog','name','text'],
+    ['gift_catalog','name_ar','text'],
+    ['gift_catalog','title_ar','text'],
+    ['gift_catalog','emoji','text'],
+    ['gift_catalog','emoji_alt','text'],
+    ['gift_catalog','price','bigint'],
+    ['gift_catalog','price_stars','bigint'],
+    ['gift_catalog','tier','text'],
+    ['gift_catalog','animation','text'],
+    ['gift_catalog','asset_name','text'],
+    ['gift_catalog','animated','boolean not null default true'],
+    ['gift_catalog','sort','int not null default 0'],
+    ['gift_catalog','active','boolean not null default true'],
+    ['gifts','id','text'],['gifts','name','text'],['gifts','name_ar','text'],
+    ['gifts','title_ar','text'],['gifts','emoji','text'],['gifts','emoji_alt','text'],
+    ['gifts','price','bigint'],['gifts','price_stars','bigint'],
+    ['gifts','tier','text'],['gifts','animation','text'],
+    ['gifts','asset_name','text'],['gifts','sort','int'],['gifts','active','boolean'],
+    ['star_ledger','id','uuid default gen_random_uuid()'],
+    ['star_ledger','user_id','uuid'],['star_ledger','delta','bigint not null default 0'],
+    ['star_ledger','reason','text'],['star_ledger','ref','text'],
+    ['star_ledger','created_by','uuid'],
+    ['star_ledger','created_at','timestamptz not null default now()'],
+    ['user_gifts','id','uuid default gen_random_uuid()'],
+    ['user_gifts','sender_id','uuid'],['user_gifts','receiver_id','uuid'],
+    ['user_gifts','gift_id','text'],['user_gifts','message','text'],
+    ['user_gifts','is_anonymous','boolean not null default false'],
+    ['user_gifts','opened_at','timestamptz'],
+    ['user_gifts','created_at','timestamptz not null default now()'],
+    ['star_reactions','id','uuid default gen_random_uuid()'],
+    ['star_reactions','message_ref','text'],
+    ['star_reactions','sender_id','uuid'],['star_reactions','receiver_id','uuid'],
+    ['star_reactions','amount','bigint not null default 0'],
+    ['star_reactions','show_in_top','boolean not null default true'],
+    ['star_reactions','created_at','timestamptz not null default now()'],
+    ['admin_audit','id','uuid default gen_random_uuid()'],
+    ['admin_audit','admin_id','uuid'],['admin_audit','action','text'],
+    ['admin_audit','target_id','uuid'],
+    ['admin_audit','details','jsonb not null default ''{}''::jsonb'],
+    ['admin_audit','created_at','timestamptz not null default now()'],
+    ['system_announcements','id','uuid default gen_random_uuid()'],
+    ['system_announcements','sender_id','uuid'],
+    ['system_announcements','receiver_id','uuid'],
+    ['system_announcements','body','text'],
+    ['system_announcements','title','text'],
+    ['system_announcements','is_anonymous','boolean not null default false'],
+    ['system_announcements','created_at','timestamptz not null default now()'],
+    ['announcements','sender_id','uuid'],['announcements','receiver_id','uuid'],
+    ['announcements','body','text'],['announcements','title','text'],
+    ['announcements','is_anonymous','boolean default false'],
+    ['announcements','created_at','timestamptz default now()']
+  ];
+  i int;
+begin
+  for i in 1 .. array_length(cols, 1) loop
+    t := cols[i][1]; c := cols[i][2]; d := cols[i][3];
+    if to_regclass('public.' || t) is not null then
+      execute format('alter table public.%I add column if not exists %I %s', t, c, d);
+    end if;
+  end loop;
+end $$;
+
 -- ---------- profile flags ----------
 alter table public.profiles add column if not exists is_admin boolean not null default false;
 alter table public.profiles add column if not exists is_banned boolean not null default false;
@@ -178,6 +255,8 @@ alter table public.gift_catalog add column if not exists id text;
 alter table public.gift_catalog add column if not exists name text;
 alter table public.gift_catalog add column if not exists emoji text;
 alter table public.gift_catalog add column if not exists price bigint;
+alter table public.gift_catalog add column if not exists tier text;
+alter table public.gift_catalog add column if not exists animation text;
 alter table public.star_ledger add column if not exists id uuid default gen_random_uuid();
 alter table public.user_gifts add column if not exists id uuid default gen_random_uuid();
 alter table public.star_reactions add column if not exists id uuid default gen_random_uuid();
@@ -193,7 +272,7 @@ create index if not exists star_ledger_user_idx on public.star_ledger(user_id, c
 create index if not exists user_gifts_receiver_idx on public.user_gifts(receiver_id, created_at desc);
 
 -- ---------- gift catalog seed (assets bundled in the APK) ----------
-insert into public.gift_catalog (id, title_ar, name_ar, name, emoji_alt, emoji, asset_name, price_stars, price, sort) select v.id, v.title_ar, v.name_ar, v.title_ar, v.emoji_alt, v.emoji_alt, v.asset_name, v.price_stars, v.price_stars, v.sort from (values
+insert into public.gift_catalog (id, title_ar, name_ar, name, emoji_alt, emoji, asset_name, price_stars, price, tier, animation, sort) select v.id, v.title_ar, v.name_ar, v.title_ar, v.emoji_alt, v.emoji_alt, v.asset_name, v.price_stars, v.price_stars, 'standard', v.asset_name, v.sort from (values
   ('5170145012310081615', 'قلب الحب', 'قلب الحب', '💝', 'gift_5170145012310081615.tgs', 15, 1),
   ('5170250947678437525', 'صندوق هدايا', 'صندوق هدايا', '🎁', 'gift_5170250947678437525.tgs', 25, 2),
   ('5168103777563050263', 'وردة حمراء', 'وردة حمراء', '🌹', 'gift_5168103777563050263.tgs', 25, 3),
