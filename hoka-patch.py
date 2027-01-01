@@ -357,7 +357,6 @@ def settings_hoka_rows(src):
                 org.telegram.ui.Gifts.GiftSheet hokaGiftSheet =
                         new org.telegram.ui.Gifts.GiftSheet(getContext(), currentAccount,
                                 getUserConfig().getClientUserId(), null);
-                hokaGiftSheet.setFullHeight(true);
                 showDialog(hokaGiftSheet);
                 break;
             case 1:""", "settings developer/gifts cases")
@@ -1019,7 +1018,6 @@ def nft_entry_hoka(src):
         AndroidUtilities.runOnUIThread(() -> {
             StarGiftSheet sheet = new StarGiftSheet(this, currentAccount, 0, null)
                     .set(finalSlug, gift, null);
-            sheet.setFullHeight(true);
             BaseFragment lastFragment = getSafeLastFragment();
             if (lastFragment != null) lastFragment.showDialog(sheet); else sheet.show();
         }, 600);
@@ -1043,6 +1041,18 @@ def nft_entry_hoka(src):
         "nft entry onNewIntent")
     return src
 patch("org/telegram/ui/LaunchActivity.java", nft_entry_hoka, "nft entry")
+
+
+# 33) Star gifts are not blocked on Hoka server (default pref is true,
+# which emptied GiftSheet/StarGiftSheet content on the emulator).
+def stargifts_unblocked(src):
+    return must_replace(src,
+        'stargiftsBlocked = mainPreferences.getBoolean("stargiftsBlocked", true);',
+        'stargiftsBlocked = !org.telegram.messenger.hoka.HokaConfig.ENABLED'
+        ' && mainPreferences.getBoolean("stargiftsBlocked", true);',
+        "stargifts unblocked")
+patch("org/telegram/messenger/MessagesController.java", stargifts_unblocked,
+      "stargifts unblocked")
 
 print("failures:", failures if failures else "none")
 # Core patches must land; cosmetic ones warn only.
