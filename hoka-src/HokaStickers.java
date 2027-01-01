@@ -93,21 +93,31 @@ public class HokaStickers {
         if (file != null && file.exists()) copyToAttach(doc, file);
     }
 
-    private static final java.util.Set<Integer> INSTALLING =
+    // Keyed by controller identity + type: each account has its own
+    // MediaDataController, so a per-type guard made packs vanish after
+    // switching accounts (and after update/process restart races).
+    private static final java.util.Set<String> INSTALLING =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
+    private static final java.util.Set<String> INSTALLED_TYPES =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+    private static String installKey(MediaDataController controller, int type) {
+        return System.identityHashCode(controller) + ":" + type;
+    }
+
     public static void install(MediaDataController controller, int type) {
-        // v9: pack building does file IO + thumb decode for hundreds of
-        // documents; doing it on the UI thread froze chat opening (Ava v8).
-        boolean ready = (type == MediaDataController.TYPE_EMOJIPACKS
-                && cachedEmojiSets != null)
-                || ((type == MediaDataController.TYPE_IMAGE
-                || type == MediaDataController.TYPE_FAVE) && cachedSets != null);
-        if (ready) { installSync(controller, type); return; }
-        if (!INSTALLING.add(type)) return;
+        // ANR fix: never build/install packs on the UI thread, and never
+        // re-install the same type (checkStickers is called on every chat
+        // and panel open; re-looping + notifications rebuilt the grid).
+        String key = installKey(controller, type);
+        if (INSTALLED_TYPES.contains(key)) return;
+        if (!INSTALLING.add(key)) return;
         new Thread(() -> {
-            try { installSync(controller, type); }
-            finally { INSTALLING.remove(type); }
+            try {
+                installSync(controller, type);
+                INSTALLED_TYPES.add(key);
+            } finally { INSTALLING.remove(key); }
         }, "hoka-packs").start();
     }
 
@@ -115,16 +125,12 @@ public class HokaStickers {
         try {
             if (type == MediaDataController.TYPE_EMOJIPACKS) {
                 if (cachedEmojiSets == null) cachedEmojiSets = buildEmojiSets();
-                for (TLRPC.TL_messages_stickerSet set : cachedEmojiSets) {
-                    controller.hokaInstallStickerSet(type, set);
-                }
+                controller.hokaInstallStickerSets(type, cachedEmojiSets);
                 installRemotePacks(controller, type, true);
             } else if (type == MediaDataController.TYPE_IMAGE
                     || type == MediaDataController.TYPE_FAVE) {
                 if (cachedSets == null) cachedSets = buildSets();
-                for (TLRPC.TL_messages_stickerSet set : cachedSets) {
-                    controller.hokaInstallStickerSet(type, set);
-                }
+                controller.hokaInstallStickerSets(type, cachedSets);
                 if (type == MediaDataController.TYPE_IMAGE) {
                     installRemotePacks(controller, type, false);
                 }
@@ -289,6 +295,20 @@ public class HokaStickers {
         return out.toByteArray();
     }
 
+    /** Hardlink when possible (same cache filesystem): thousands of pack
+     *  files copied on first open caused the 91% CPU / ANR Ava reported.
+     *  A link is instant and uses no extra storage; copy is the fallback. */
+    private static void linkOrCopy(File src, File dst) throws Exception {
+        if (dst.exists() && dst.length() == src.length()) return;
+        if (dst.exists()) dst.delete();
+        try {
+            java.nio.file.Files.createLink(dst.toPath(), src.toPath());
+        } catch (Exception e) {
+            java.nio.file.Files.copy(src.toPath(), dst.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     public static void copyToAttach(TLRPC.TL_document doc, File file) {
         // ImageLoader looks for document media in MEDIA_DIR_DOCUMENT under
         // the attach file name (dc_id_id.ext); getPathToAttach() returns
@@ -303,10 +323,7 @@ public class HokaStickers {
                 if (dir != null) {
                     if (!dir.exists()) dir.mkdirs();
                     File attach = new File(dir, FileLoader.getAttachFileName(doc));
-                    if (!attach.exists() || attach.length() != file.length()) {
-                        java.nio.file.Files.copy(file.toPath(), attach.toPath(),
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
+                    linkOrCopy(file, attach);
                 }
             }
             boolean imageDoc = doc.mime_type != null
@@ -348,9 +365,7 @@ public class HokaStickers {
                         if (!webp.exists() || webp.length() == 0) {
                             if (file.getName().toLowerCase(java.util.Locale.US)
                                     .endsWith(".webp")) {
-                                java.nio.file.Files.copy(file.toPath(),
-                                        webp.toPath(),
-                                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                                linkOrCopy(file, webp);
                             } else {
                                 writeWebpThumb(file, webp);
                             }
@@ -694,7 +709,7 @@ public class HokaStickers {
     }
 
     private static volatile boolean remoteDownloading = false;
-    private static final java.util.Set<Integer> REMOTE_INSTALLED =
+    private static final java.util.Set<String> REMOTE_INSTALLED =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private static final java.util.Map<String, TLRPC.TL_messages_stickerSet>
             REMOTE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
@@ -709,9 +724,10 @@ public class HokaStickers {
                                            int type, boolean emoji) {
         // ANR fix: once per type per process. Re-scanning/downloading-checking
         // every panel open thrashed IO on Ava's phone (94% CPU, kernel 80%).
-        if (!REMOTE_INSTALLED.add(type)) return;
+        String remoteKey = installKey(controller, type);
+        if (!REMOTE_INSTALLED.add(remoteKey)) return;
         Context ctx = ApplicationLoader.applicationContext;
-        if (ctx == null) { REMOTE_INSTALLED.remove(type); return; }
+        if (ctx == null) { REMOTE_INSTALLED.remove(remoteKey); return; }
         try {
             org.json.JSONArray packs;
             try (InputStream in = ctx.getAssets().open("hoka_emoji/remote-packs.json")) {
@@ -737,7 +753,7 @@ public class HokaStickers {
                         if (set != null) REMOTE_CACHE.put(dir, set);
                     }
                     if (set != null && !set.documents.isEmpty()) {
-                        controller.hokaInstallStickerSet(type, set);
+                        queueRemoteInstall(controller, type, set);
                     }
                 } else {
                     pack.put("_idx", i);
@@ -746,10 +762,10 @@ public class HokaStickers {
             }
             if (!missing.isEmpty()) {
                 remoteDownloading = true;
-                // v10: 28 remote packs; download 4 in parallel so every
+                // v10: 28 remote packs; download 2 in parallel so every
                 // premium pack appears quickly instead of one-by-one.
                 java.util.concurrent.ExecutorService pool =
-                        java.util.concurrent.Executors.newFixedThreadPool(4);
+                        java.util.concurrent.Executors.newFixedThreadPool(2);
                 java.util.concurrent.atomic.AtomicInteger remaining =
                         new java.util.concurrent.atomic.AtomicInteger(missing.size());
                 for (org.json.JSONObject pack : missing) {
@@ -767,8 +783,7 @@ public class HokaStickers {
                                     885000L + idx * 20000L, emoji);
                             if (set != null) REMOTE_CACHE.put(dir, set);
                             if (set != null && !set.documents.isEmpty()) {
-                                AndroidUtilitiesRun(() ->
-                                        controller.hokaInstallStickerSet(type, set));
+                                queueRemoteInstall(controller, type, set);
                             }
                             Log.d(HokaApi.TAG, "Remote pack ready: " + dir);
                         } catch (Exception e) {
@@ -785,6 +800,33 @@ public class HokaStickers {
         } catch (Exception e) {
             Log.w(HokaApi.TAG, "Remote packs install failed", e);
         }
+    }
+
+    // Debounced remote-pack installs: one grid rebuild per batch instead
+    // of one per pack (28 rebuilds froze the panel, Ava ANR 2027-01-02).
+    private static final java.util.Map<Integer,
+            java.util.ArrayList<TLRPC.TL_messages_stickerSet>> PENDING_REMOTE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<Integer> REMOTE_FLUSH_SCHEDULED =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+    private static void queueRemoteInstall(MediaDataController controller, int type,
+                                           TLRPC.TL_messages_stickerSet set) {
+        synchronized (PENDING_REMOTE) {
+            PENDING_REMOTE.computeIfAbsent(type,
+                    k -> new java.util.ArrayList<>()).add(set);
+        }
+        if (!REMOTE_FLUSH_SCHEDULED.add(type)) return;
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            REMOTE_FLUSH_SCHEDULED.remove(type);
+            java.util.ArrayList<TLRPC.TL_messages_stickerSet> batch;
+            synchronized (PENDING_REMOTE) {
+                batch = PENDING_REMOTE.remove(type);
+            }
+            if (batch != null && !batch.isEmpty()) {
+                controller.hokaInstallStickerSets(type, batch);
+            }
+        }, 900);
     }
 
     private static void AndroidUtilitiesRun(Runnable r) {
