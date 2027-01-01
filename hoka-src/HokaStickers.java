@@ -565,6 +565,72 @@ public class HokaStickers {
     }
 
 
+    private static java.util.ArrayList<TLRPC.Document> cachedGifs;
+
+    /** Bundled GIF pack (40 animated GIFs, Telegram-native MP4) for the
+     *  ORIGINAL GIF tab of EmojiView. */
+    public static synchronized java.util.ArrayList<TLRPC.Document> buildGifDocuments() {
+        if (cachedGifs != null) return new java.util.ArrayList<>(cachedGifs);
+        java.util.ArrayList<TLRPC.Document> out = new java.util.ArrayList<>();
+        Context ctx = ApplicationLoader.applicationContext;
+        if (ctx == null) return out;
+        try {
+            File dir = new File(ctx.getCacheDir(), "hoka_gifs");
+            if (!dir.exists()) dir.mkdirs();
+            org.json.JSONArray arr;
+            try (InputStream in = ctx.getAssets().open("hoka_gifs/gifs.json")) {
+                arr = new org.json.JSONArray(new String(readAll(in), "UTF-8"));
+            }
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.getJSONObject(i);
+                String asset = o.getString("file");
+                File file = new File(dir, asset);
+                if (!file.exists() || file.length() == 0) {
+                    try (InputStream in = ctx.getAssets().open("hoka_gifs/" + asset);
+                         FileOutputStream fos = new FileOutputStream(file)) {
+                        byte[] buf = new byte[16384]; int n;
+                        while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                    }
+                }
+                TLRPC.TL_document doc = new TLRPC.TL_document();
+                doc.id = 886000L + i;
+                doc.access_hash = doc.id;
+                doc.file_reference = new byte[0];
+                doc.date = (int) (System.currentTimeMillis() / 1000);
+                doc.mime_type = "video/mp4";
+                doc.size = file.length();
+                doc.dc_id = 2;
+                doc.localPath = file.getAbsolutePath();
+                TLRPC.TL_documentAttributeAnimated animated =
+                        new TLRPC.TL_documentAttributeAnimated();
+                doc.attributes.add(animated);
+                TLRPC.TL_documentAttributeVideo video =
+                        new TLRPC.TL_documentAttributeVideo();
+                video.w = o.optInt("w", 320);
+                video.h = o.optInt("h", 240);
+                video.duration = (int) Math.round(o.optDouble("duration", 0));
+                video.supports_streaming = true;
+                doc.attributes.add(video);
+                TLRPC.TL_documentAttributeImageSize img =
+                        new TLRPC.TL_documentAttributeImageSize();
+                img.w = video.w; img.h = video.h;
+                doc.attributes.add(img);
+                TLRPC.TL_documentAttributeFilename fn =
+                        new TLRPC.TL_documentAttributeFilename();
+                fn.file_name = asset;
+                doc.attributes.add(fn);
+                copyToAttach(doc, file);
+                BY_ID.put(doc.id, doc);
+                out.add(doc);
+            }
+            Log.d(HokaApi.TAG, "Hoka GIF pack built: " + out.size());
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka GIF pack failed", e);
+        }
+        cachedGifs = out;
+        return new java.util.ArrayList<>(out);
+    }
+
     private static final java.util.Map<String, TLRPC.Document> GIFT_DOCS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
