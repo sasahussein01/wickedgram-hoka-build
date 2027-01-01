@@ -259,7 +259,7 @@ sleep 4
 adb exec-out screencap -p > evidence/07b0-emoji-panel-top.png
 adb shell input swipe $((W*85/100)) $((H*65/100)) $((W*15/100)) $((H*65/100)) 400; sleep 2
 adb exec-out screencap -p > evidence/07b1-emoji-categories.png
-for i in 1 2; do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*70/100)) 350; sleep 1; done
+for i in $(seq 1 12); do adb shell input swipe $((W*50/100)) $((H*85/100)) $((W*50/100)) $((H*65/100)) 300; sleep 1; done
 adb exec-out screencap -p > evidence/07b-premium-emoji-panel.png
 dump_ui ui-07b-emoji-panel.xml
 cat evidence/ui-07b-emoji-panel-texts.txt || true
@@ -310,8 +310,8 @@ adb shell input keyevent 4
 sleep 2
 
 # --- Settings (original) screenshot: back to dialogs, open settings ---
-adb shell input keyevent 4
-sleep 3
+launch_app
+sleep 8
 dump_ui ui-08-dialogs-again.xml
 if grep -q 'text="Gmail"' evidence/ui-08-dialogs-again.xml; then launch_app; sleep 10; dump_ui ui-08-dialogs-again.xml; fi
 tap_text evidence/ui-08-dialogs-again.xml "Settings" || adb shell input tap $((W*60/100)) $((H*94/100))
