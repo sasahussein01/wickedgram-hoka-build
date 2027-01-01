@@ -268,6 +268,19 @@ for i in 1 2 3; do
   if grep -q 'text="Stickers"' evidence/ui-05-stickers.xml; then break; fi
 done
 shot evidence/05-sticker-panel.png
+# v10: panel must OPEN on premium packs, not normal smileys, with the
+# pack strip on top and bottom bar (الرموز التعبيرية/GIFs/Stickers).
+for i in 1 2 3 4 5 6; do
+  dump_ui ui-05b-panel-open.xml
+  if grep -qE 'text="(Effect|Finance|Flame|Mashup|Neon|Ninny|Pennant|Sm|Developer|Meme) ' evidence/ui-05b-panel-open.xml; then
+    echo "PANEL_OPENS_PREMIUM_OK" | tee evidence/panel-open-check.txt; break
+  fi
+  echo "waiting panel premium scroll ($i)"; sleep 4
+done
+grep -q 'text="Smileys and people"' evidence/ui-05b-panel-open.xml && echo "PANEL_ON_SMILEYS_FAIL" || echo "PANEL_NOT_SMILEYS_OK"
+grep -q 'text="الرموز التعبيرية"' evidence/ui-05b-panel-open.xml && grep -q 'text="GIFs"' evidence/ui-05b-panel-open.xml && grep -q 'text="Stickers"' evidence/ui-05b-panel-open.xml && echo "BOTTOM_BAR_OK" >> evidence/panel-open-check.txt || echo "BOTTOM_BAR_MISSING" >> evidence/panel-open-check.txt
+shot evidence/05b-panel-opens-premium.png
+cat evidence/ui-05b-panel-open-texts.txt || true
 # Switch to stickers tab (bottom tab bar of the original panel).
 for i in 1 2 3; do
   tap_text evidence/ui-05-stickers.xml "Stickers" || adb shell input tap $((W*70/100)) $((H*945/1000))
@@ -361,6 +374,23 @@ shot evidence/07b3-other-pack-tab.png
 dump_ui ui-07b3-pack.xml
 # Scroll the grid a little: strip must stay pinned, title/grid below.
 shot evidence/07b-pack-grid.png
+# v10 new packs: scroll the original pack strip to the new bundled packs,
+# tap one, its title + grid must show. Remote packs download in parallel;
+# wait (bounded) for a new remote pack to report ready in logcat.
+for i in 1 2 3; do
+  adb shell input swipe $((W*85/100)) $((H*652/1000)) $((W*25/100)) $((H*652/1000)) 300; sleep 2
+done
+shot evidence/07b4-new-packs-strip.png
+adb shell input tap $((W*80/100)) $((H*652/1000)); sleep 5
+shot evidence/07b5-new-pack-grid.png
+dump_ui ui-07b5-new-pack.xml
+cat evidence/ui-07b5-new-pack-texts.txt || true
+grep -qE 'text="(ABC Text Red|Bloody Font Emoji|Star Emoji|Alien Emoji|hlfgx66666|Verification Emoji|Epic Mix|Gifts Gifts Gifts|Funny Public Pack|Islomjon Anime Emoji|Random Red Pack)' evidence/ui-07b5-new-pack.xml && echo "NEW_PACK_GRID_OK" || echo "NEW_PACK_GRID_NOT_SHOWN"
+for i in $(seq 1 24); do
+  if timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Remote pack ready: gifts_gifts_gifts"; then echo "REMOTE_NEW_PACK_OK"; break; fi
+  if [ "$i" = "24" ]; then echo "REMOTE_NEW_PACK_TIMEOUT"; fi
+  sleep 5
+done
 adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 400; sleep 2
 shot evidence/07b-scrolled-panel.png
 dump_ui ui-07b-emoji-panel.xml
@@ -599,12 +629,14 @@ except Exception as e:
 # so clear app data and re-login: rendering then comes only from the
 # server payload (b64 travelling with message), not local sender state.
 recv = sender; rtok = tok; email = os.environ["HOKA_TEST_EMAIL"]
+refresh = s.get("refresh_token") or ""
+print("receiver refresh token present", bool(refresh))
 print("receiver fresh-install same account", recv)
 print("RECEIVER_MESSAGE_ON_SERVER_OK")
 expires_at = int(time.time() * 1000) + 3600 * 1000
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        f'    <string name="access_token">{sx.escape(rtok)}</string>\n'
-       f'    <string name="refresh_token"></string>\n'
+       f'    <string name="refresh_token">{sx.escape(refresh)}</string>\n'
        f'    <string name="user_id">{sx.escape(recv)}</string>\n'
        f'    <string name="email">{sx.escape(email)}</string>\n'
        f'    <long name="expires_at" value="{expires_at}" />\n</map>\n')
@@ -758,6 +790,13 @@ grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT
 grep -q "EMOJI_TEXT_ON_SERVER_OK" evidence/server-verify.txt || { echo "EMOJI_TEXT_NOT_ON_SERVER"; exit 1; }
 grep -q "GROUP_MESSAGE_OK" evidence/server-verify.txt || { echo "GROUP_MESSAGE_NOT_OK"; exit 1; }
 grep -q "RECEIVER_MESSAGE_ON_SERVER_OK" evidence/receiver-verify.txt || { echo "RECEIVER_NOT_OK"; exit 1; }
+grep -q "receiver refresh token present True" evidence/receiver-verify.txt || { echo "RECEIVER_REFRESH_TOKEN_MISSING"; exit 1; }
+for pack in abc_text_red bloody_font star_emoji alien_emoji hlfgx66666 verification_pack; do
+  grep -q "Hoka emoji pack built: $pack" evidence/logcat-full.txt && echo "NEW_BUNDLED_PACK_OK $pack" || echo "NEW_BUNDLED_PACK_MISSING $pack"
+done | tee evidence/new-packs-check.txt
+grep -q "NEW_BUNDLED_PACK_MISSING" evidence/new-packs-check.txt && { echo "NEW_PACKS_NOT_BUILT"; exit 1; } || true
+grep -q "PANEL_OPENS_PREMIUM_OK" evidence/panel-open-check.txt || { echo "PANEL_NOT_PREMIUM"; exit 1; }
+grep -q "BOTTOM_BAR_OK" evidence/panel-open-check.txt || { echo "BOTTOM_BAR_NOT_OK"; exit 1; }
 if [ -s evidence/logcat-fatal.txt ]; then echo "FATAL_FOUND"; cat evidence/logcat-fatal.txt; exit 1; fi
 echo "ORIGINAL_PAGES_TEST_OK"
 echo "=== Hoka log lines ==="
@@ -765,6 +804,6 @@ cat evidence/logcat-hoka.txt
 echo "=== Fatal ==="
 cat evidence/logcat-fatal.txt
 ls -la evidence/
-for f in 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 10-receiver-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
+for f in 05b-panel-opens-premium.png 07b4-new-packs-strip.png 07b5-new-pack-grid.png 05-sticker-panel.png 06-stickers-tab.png 06b-stickers-scrolled.png 07b-premium-emoji-panel.png 07d-message-premium-emoji.png 07c2-emoji-text-input.png 10-receiver-premium-emoji.png 07e-reactions-bar.png 07f-star-reaction-sheet.png 07g-star-reaction-gold.png 07h-star-reaction-committed.png 08b-gifts-stars-sheet.png 08c-collectible-detail.png; do
   if [ -s "evidence/$f" ]; then echo "EVIDENCE_PRESENT $f $(stat -c%s evidence/$f)"; else echo "EVIDENCE_MISSING $f"; fi
 done | tee evidence/evidence-check.txt
