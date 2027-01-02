@@ -251,6 +251,13 @@ elif ! tap_text evidence/ui-03-typed.xml "إرسال"; then
   adb shell input tap $((W*92/100)) $((H*94/100))
 fi
 sleep 8
+dump_ui ui-04a-sent-check.xml
+if grep -q "$MSG" evidence/ui-04a-sent-check.xml; then
+  SIZE=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1)
+  W=${SIZE%x*}; H=${SIZE#*x}
+  adb shell input tap $((W*92/100)) $((H*59/100))
+  sleep 8
+fi
 shot evidence/04-original-chat-sent.png
 dump_ui ui-04-sent.xml
 cat evidence/ui-04-sent-texts.txt
