@@ -275,7 +275,7 @@ public class HokaStickers {
             doc.attributes.add(emoji);
             TLRPC.TL_documentAttributeImageSize img =
                     new TLRPC.TL_documentAttributeImageSize();
-            img.w = 512; img.h = 512;
+            img.w = 100; img.h = 100;
             doc.attributes.add(img);
             TLRPC.TL_documentAttributeFilename fn =
                     new TLRPC.TL_documentAttributeFilename();
@@ -335,7 +335,7 @@ public class HokaStickers {
                     && (doc.mime_type.startsWith("image/"));
             if (imageDoc && doc.thumbs != null && doc.thumbs.isEmpty()) {
                 TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
-                thumb.type = "m"; thumb.w = 512; thumb.h = 512;
+                thumb.type = "m"; thumb.w = 100; thumb.h = 100;
                 thumb.size = (int) file.length();
                 TLRPC.TL_fileLocationToBeDeprecated loc =
                         new TLRPC.TL_fileLocationToBeDeprecated();
@@ -483,7 +483,7 @@ public class HokaStickers {
             }
             TLRPC.TL_documentAttributeImageSize img =
                     new TLRPC.TL_documentAttributeImageSize();
-            img.w = 512; img.h = 512;
+            img.w = 100; img.h = 100;
             doc.attributes.add(img);
             TLRPC.TL_documentAttributeFilename fn =
                     new TLRPC.TL_documentAttributeFilename();
@@ -714,7 +714,7 @@ public class HokaStickers {
             doc.attributes.add(sticker);
             TLRPC.TL_documentAttributeImageSize img =
                     new TLRPC.TL_documentAttributeImageSize();
-            img.w = 512; img.h = 512;
+            img.w = 100; img.h = 100;
             doc.attributes.add(img);
             TLRPC.TL_documentAttributeFilename fn =
                     new TLRPC.TL_documentAttributeFilename();
@@ -972,7 +972,7 @@ public class HokaStickers {
             }
             TLRPC.TL_documentAttributeImageSize img =
                     new TLRPC.TL_documentAttributeImageSize();
-            img.w = 512; img.h = 512;
+            img.w = 100; img.h = 100;
             doc.attributes.add(img);
             TLRPC.TL_documentAttributeFilename fn =
                     new TLRPC.TL_documentAttributeFilename();
