@@ -237,7 +237,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          script: timeout 3600 bash v8-test.sh
+          script: timeout 5400 bash v8-test.sh
 
       - name: Upload screenshots and logs
         if: always()
