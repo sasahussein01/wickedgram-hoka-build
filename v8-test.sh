@@ -7,7 +7,7 @@
 # message arriving on the real Supabase server. No fabricated chat screens.
 set -x
 REAL_ADB="$(command -v adb)"
-adb() { timeout 25 "$REAL_ADB" "$@"; }
+adb() { timeout 20 "$REAL_ADB" "$@"; }
 mkdir -p evidence
 PKG=com.wickedgram.messenger
 APK=$(find apks -name "*x86_64*.apk" | head -n 1)
@@ -21,21 +21,22 @@ adb shell pm grant "$PKG" android.permission.READ_CONTACTS || true
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 adb shell pm grant "$PKG" android.permission.CAMERA || true
 adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_duration_scale 0 || true
 adb shell cmd locale set-app-locales "$PKG" --locales ar-EG || true
 adb shell settings put system system_locales ar-EG || true
 adb logcat -c
 
 shot() {
   rm -f "$1"
-  for i in 1 2 3 4; do
-    adb shell rm -f /sdcard/shot.png >/dev/null 2>&1 || true
-    adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 || true
-    adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true
+  for i in 1 2 3; do
+    timeout 45 "$REAL_ADB" exec-out screencap -p > "$1" 2>/dev/null || true
     sz=$(stat -c%s "$1" 2>/dev/null || echo 0)
     if [ "$sz" -gt 20000 ]; then echo "SHOT_OK $1 $sz"; return 0; fi
     echo "SHOT_RETRY $1 attempt $i size $sz"
-    adb wait-for-device || true
-    sleep 3
+    timeout 10 "$REAL_ADB" wait-for-device || true
+    sleep 4
   done
   echo "SHOT_FAIL $1" | tee -a evidence/shot-failures.txt
   return 1
@@ -44,7 +45,7 @@ ensure_alive() {
   pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r'); [ -z "$pid" ] && sleep 5 && pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
   echo "ensure_alive $1 pid=$pid"
   if [ -z "$pid" ]; then
-    timeout 15 "$REAL_ADB" logcat -d > "evidence/logcat-dead-$1.txt" || true
+    timeout 30 "$REAL_ADB" logcat -d -t 20000 > "evidence/logcat-dead-$1.txt" || true
     launch_app; sleep 10
   fi
 }
@@ -53,11 +54,11 @@ launch_app() {
     -n "$PKG/org.telegram.ui.LaunchActivity"
 }
 dump_ui() {
-  for attempt in 1 2; do
-    timeout 10 "$REAL_ADB" shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
-    timeout 12 "$REAL_ADB" shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
+  for attempt in 1; do
+    timeout 5 "$REAL_ADB" shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
+    timeout 8 "$REAL_ADB" shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
     rm -f "evidence/$1"
-    timeout 10 "$REAL_ADB" pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
+    timeout 5 "$REAL_ADB" pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
     sz=$(stat -c%s "evidence/$1" 2>/dev/null || echo 0)
     if [ "$sz" -gt 500 ]; then break; fi
     echo "DUMP_RETRY $1 attempt $attempt size $sz"
@@ -174,15 +175,15 @@ for i in $(seq 1 18); do
   dump_ui ui-01-dialogs.xml
   if grep -q "Wickedgram" evidence/ui-01-dialogs-texts.txt 2>/dev/null; then break; fi
   if [ "$i" = "9" ]; then launch_app; sleep 5; fi
-  if timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then sleep 3; dump_ui ui-01-dialogs.xml; break; fi
+  if timeout 20 "$REAL_ADB" logcat -d -t 6000 2>/dev/null | grep -q "Hoka sync applied"; then sleep 3; dump_ui ui-01-dialogs.xml; break; fi
   echo "waiting for dialogs root ($i)"
   sleep 5
 done
 shot evidence/01-original-dialogs.png
 cat evidence/ui-01-dialogs-texts.txt
-if ! grep -q "Wickedgram" evidence/ui-01-dialogs-texts.txt 2>/dev/null && ! timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Hoka sync applied"; then
+if ! grep -q "Wickedgram" evidence/ui-01-dialogs-texts.txt 2>/dev/null && ! timeout 20 "$REAL_ADB" logcat -d -t 6000 2>/dev/null | grep -q "Hoka sync applied"; then
   echo "STILL_ON_LOGIN_PAGE - original dialogs not reached"
-  timeout 15 "$REAL_ADB" logcat -d > evidence/logcat-full.txt || true
+  timeout 30 "$REAL_ADB" logcat -d -t 20000 > evidence/logcat-full.txt || true
   grep -i "HokaSupabase" evidence/logcat-full.txt || true
   exit 1
 fi
@@ -402,15 +403,16 @@ shot evidence/07b5-new-pack-grid.png
 dump_ui ui-07b5-new-pack.xml
 cat evidence/ui-07b5-new-pack-texts.txt || true
 for i in $(seq 1 30); do
-  dump_ui ui-07b6-verification.xml
-  if grep -q 'text="Verification Emoji"' evidence/ui-07b6-verification.xml; then break; fi
-  adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 300; sleep 2
+  adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 300; sleep 1
+  case "$i" in 10|18|24) shot evidence/07b6-scroll-$i.png || true;; esac
 done
+sleep 3
 shot evidence/07b6-verification-pack.png
+dump_ui ui-07b6-verification.xml
 grep -q 'text="Verification Emoji"' evidence/ui-07b6-verification.xml && echo "VERIFICATION_PACK_OK" || echo "VERIFICATION_PACK_NOT_SHOWN"
 grep -qE 'text="(ABC Text Red|Bloody Font Emoji|Star Emoji|Alien Emoji|hlfgx66666|Verification Emoji|Epic Mix|Gifts Gifts Gifts|Funny Public Pack|Islomjon Anime Emoji|Random Red Pack)' evidence/ui-07b5-new-pack.xml && echo "NEW_PACK_GRID_OK" || echo "NEW_PACK_GRID_NOT_SHOWN"
 for i in $(seq 1 24); do
-  if timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Remote pack ready: gifts_gifts_gifts"; then echo "REMOTE_NEW_PACK_OK"; break; fi
+  if timeout 20 "$REAL_ADB" logcat -d -t 6000 2>/dev/null | grep -q "Remote pack ready: gifts_gifts_gifts"; then echo "REMOTE_NEW_PACK_OK"; break; fi
   if [ "$i" = "24" ]; then echo "REMOTE_NEW_PACK_TIMEOUT"; fi
   sleep 5
 done
@@ -493,7 +495,7 @@ sleep 6
 shot evidence/07i-gif-tab.png
 dump_ui ui-07i-gif-tab.xml
 cat evidence/ui-07i-gif-tab-texts.txt || true
-timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Hoka GIF pack built: 40" && echo "GIF_PACK_40_OK" | tee evidence/gif-check.txt || echo "GIF_PACK_MISSING" | tee evidence/gif-check.txt
+timeout 20 "$REAL_ADB" logcat -d -t 6000 2>/dev/null | grep -q "Hoka GIF pack built: 40" && echo "GIF_PACK_40_OK" | tee evidence/gif-check.txt || echo "GIF_PACK_MISSING" | tee evidence/gif-check.txt
 adb shell input tap $((W*25/100)) $((H*75/100)); sleep 6
 shot evidence/07j-gif-sent.png
 dump_ui ui-07j-gif-sent.xml
@@ -559,7 +561,7 @@ sleep 9
 shot evidence/07h-star-reaction-committed.png
 dump_ui ui-07h-gold.xml
 cat evidence/ui-07h-gold-texts.txt || true
-timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -iE "paid reaction|star_reaction|Hoka state" | tail -5 || true
+timeout 20 "$REAL_ADB" logcat -d -t 6000 2>/dev/null | grep -iE "paid reaction|star_reaction|Hoka state" | tail -5 || true
 adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
@@ -642,7 +644,7 @@ if ! grep -qiE "Plush|1852|Hue Jester" evidence/ui-08c1-collectible.xml; then
   dump_ui ui-08c1-collectible.xml
   cat evidence/ui-08c1-collectible-texts.txt || true
 fi
-timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -i "Hoka nft" | tail -5 || true
+timeout 20 "$REAL_ADB" logcat -d -t 6000 2>/dev/null | grep -i "Hoka nft" | tail -5 || true
 ensure_alive after-collectible-link
 shot evidence/08c-collectible-detail.png || { ensure_alive collectible-shot-retry; shot evidence/08c-collectible-detail.png || true; }
 dump_ui ui-08c-collectible.xml
@@ -931,7 +933,7 @@ else:
 PY
 
 adb shell pidof "$PKG" > evidence/pid.txt || true
-timeout 15 "$REAL_ADB" logcat -d > evidence/logcat-full.txt || true
+timeout 30 "$REAL_ADB" logcat -d -t 20000 > evidence/logcat-full.txt || true
 grep -i "HokaSupabase" evidence/logcat-full.txt > evidence/logcat-hoka.txt || true
 grep -iE "FATAL EXCEPTION" evidence/logcat-full.txt > evidence/logcat-fatal.txt || true
 grep -q "MESSAGE_ON_SERVER_OK" evidence/server-verify.txt || { echo "MESSAGE_NOT_ON_SERVER"; exit 1; }
