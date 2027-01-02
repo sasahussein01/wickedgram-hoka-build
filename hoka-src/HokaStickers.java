@@ -125,6 +125,8 @@ public class HokaStickers {
         try {
             if (type == MediaDataController.TYPE_EMOJIPACKS) {
                 if (cachedEmojiSets == null) cachedEmojiSets = buildEmojiSets();
+                int docs = 0; for (TLRPC.TL_messages_stickerSet st : cachedEmojiSets) docs += st.documents.size();
+                Log.d(HokaApi.TAG, "HokaDiag TYPE_EMOJIPACKS sets=" + cachedEmojiSets.size() + " docs=" + docs);
                 controller.hokaInstallStickerSets(type, cachedEmojiSets);
                 installRemotePacks(controller, type, true);
             } else if (type == MediaDataController.TYPE_IMAGE
@@ -291,6 +293,19 @@ public class HokaStickers {
         }
         Log.d(HokaApi.TAG, "Hoka emoji pack built: " + shortName + " "
                 + set.documents.size() + " premiumFiles=" + premium);
+        if (!set.documents.isEmpty()) {
+            TLRPC.TL_document d0 = set.documents.get(0);
+            java.io.File f0 = new java.io.File(d0.localPath);
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(d0.localPath, o);
+            Log.d(HokaApi.TAG, "HokaDiag pack=" + shortName + " docs=" + set.documents.size()
+                    + " packDocs=" + pack.documents.size() + " flags=" + info.flags
+                    + " emojis=" + info.emojis + " animated=" + info.animated + " video=" + info.video
+                    + " mime=" + d0.mime_type + " path=" + d0.localPath + " exists=" + f0.exists()
+                    + " size=" + f0.length() + " bitmap=" + o.outWidth + "x" + o.outHeight
+                    + " thumbs=" + (d0.thumbs == null ? -1 : d0.thumbs.size()));
+        }
         return set;
     }
 
