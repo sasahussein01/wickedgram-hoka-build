@@ -53,16 +53,15 @@ launch_app() {
     -n "$PKG/org.telegram.ui.LaunchActivity"
 }
 dump_ui() {
-  for attempt in 1 2 3 4; do
-    adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-    adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  for attempt in 1 2; do
+    timeout 10 "$REAL_ADB" shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
+    timeout 12 "$REAL_ADB" shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1 || true
     rm -f "evidence/$1"
-    adb pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
+    timeout 10 "$REAL_ADB" pull /sdcard/ui.xml "evidence/$1" >/dev/null 2>&1 || true
     sz=$(stat -c%s "evidence/$1" 2>/dev/null || echo 0)
     if [ "$sz" -gt 500 ]; then break; fi
     echo "DUMP_RETRY $1 attempt $attempt size $sz"
-    adb wait-for-device || true
-    sleep 3
+    sleep 1
   done
   [ -s "evidence/$1" ] || echo "<hierarchy/>" > "evidence/$1"
   # Dismiss emulator ANR dialogs (Pixel Launcher) that block the app.
