@@ -232,11 +232,6 @@ public class HokaStickers {
         // Exact Telegram TL_stickerSet: emojis is flags.7; animated/video
         // are local booleans derived from documents, bits 5/6 unassigned.
         info.flags |= (1 << 7);
-        for (String a : files.keySet()) {
-            String l = a.toLowerCase(java.util.Locale.US);
-            if (l.endsWith(".tgs")) info.animated = true;
-            if (l.endsWith(".webm")) info.video = true;
-        }
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -294,14 +289,14 @@ public class HokaStickers {
         Log.d(HokaApi.TAG, "Hoka emoji pack built: " + shortName + " "
                 + set.documents.size() + " premiumFiles=" + premium);
         if (!set.documents.isEmpty()) {
-            TLRPC.TL_document d0 = set.documents.get(0);
+            TLRPC.Document d0 = set.documents.get(0);
             java.io.File f0 = new java.io.File(d0.localPath);
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             android.graphics.BitmapFactory.decodeFile(d0.localPath, o);
             Log.d(HokaApi.TAG, "HokaDiag pack=" + shortName + " docs=" + set.documents.size()
                     + " packDocs=" + pack.documents.size() + " flags=" + info.flags
-                    + " emojis=" + info.emojis + " animated=" + info.animated + " video=" + info.video
+                    + " emojis=" + info.emojis
                     + " mime=" + d0.mime_type + " path=" + d0.localPath + " exists=" + f0.exists()
                     + " size=" + f0.length() + " bitmap=" + o.outWidth + "x" + o.outHeight
                     + " thumbs=" + (d0.thumbs == null ? -1 : d0.thumbs.size()));
@@ -450,11 +445,6 @@ public class HokaStickers {
         info.emojis = emoji;
         info.installed = true;
         if (emoji) info.flags |= (1 << 7);
-        for (String asset : listed) {
-            String l = asset.toLowerCase(java.util.Locale.US);
-            if (l.endsWith(".tgs")) info.animated = true;
-            if (l.endsWith(".webm")) info.video = true;
-        }
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -952,11 +942,6 @@ public class HokaStickers {
         info.emojis = emoji;
         info.installed = true;
         if (emoji) info.flags |= (1 << 7);
-        for (File f : files) {
-            String l = f.getName().toLowerCase(java.util.Locale.US);
-            if (l.endsWith(".tgs")) info.animated = true;
-            if (l.endsWith(".webm")) info.video = true;
-        }
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
