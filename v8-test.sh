@@ -401,6 +401,13 @@ adb shell input tap $((W*80/100)) $((H*652/1000)); sleep 5
 shot evidence/07b5-new-pack-grid.png
 dump_ui ui-07b5-new-pack.xml
 cat evidence/ui-07b5-new-pack-texts.txt || true
+for i in $(seq 1 30); do
+  dump_ui ui-07b6-verification.xml
+  if grep -q 'text="Verification Emoji"' evidence/ui-07b6-verification.xml; then break; fi
+  adb shell input swipe $((W*50/100)) $((H*88/100)) $((W*50/100)) $((H*70/100)) 300; sleep 2
+done
+shot evidence/07b6-verification-pack.png
+grep -q 'text="Verification Emoji"' evidence/ui-07b6-verification.xml && echo "VERIFICATION_PACK_OK" || echo "VERIFICATION_PACK_NOT_SHOWN"
 grep -qE 'text="(ABC Text Red|Bloody Font Emoji|Star Emoji|Alien Emoji|hlfgx66666|Verification Emoji|Epic Mix|Gifts Gifts Gifts|Funny Public Pack|Islomjon Anime Emoji|Random Red Pack)' evidence/ui-07b5-new-pack.xml && echo "NEW_PACK_GRID_OK" || echo "NEW_PACK_GRID_NOT_SHOWN"
 for i in $(seq 1 24); do
   if timeout 8 "$REAL_ADB" logcat -d 2>/dev/null | grep -q "Remote pack ready: gifts_gifts_gifts"; then echo "REMOTE_NEW_PACK_OK"; break; fi
