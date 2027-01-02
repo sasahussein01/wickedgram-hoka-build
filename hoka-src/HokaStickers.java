@@ -227,12 +227,14 @@ public class HokaStickers {
         info.hash = 10;
         info.emojis = true;
         info.installed = true;
-        boolean anyAnimated = false;
+        // Exact Telegram TL_stickerSet: emojis is flags.7; animated/video
+        // are local booleans derived from documents, bits 5/6 unassigned.
+        info.flags |= (1 << 7);
         for (String a : files.keySet()) {
             String l = a.toLowerCase(java.util.Locale.US);
-            if (l.endsWith(".tgs") || l.endsWith(".webm")) { anyAnimated = true; break; }
+            if (l.endsWith(".tgs")) info.animated = true;
+            if (l.endsWith(".webm")) info.video = true;
         }
-        if (anyAnimated) info.flags |= (1 << 5); // animated only for tgs/webm; webp packs are static thumbs
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -432,7 +434,12 @@ public class HokaStickers {
         info.hash = 10;
         info.emojis = emoji;
         info.installed = true;
-        if (emoji) info.flags |= (1 << 5); // animated only for emoji packs
+        if (emoji) info.flags |= (1 << 7);
+        for (String asset : listed) {
+            String l = asset.toLowerCase(java.util.Locale.US);
+            if (l.endsWith(".tgs")) info.animated = true;
+            if (l.endsWith(".webm")) info.video = true;
+        }
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
@@ -929,7 +936,12 @@ public class HokaStickers {
         info.hash = 10;
         info.emojis = emoji;
         info.installed = true;
-        if (emoji) info.flags |= (1 << 5); // animated only for emoji packs
+        if (emoji) info.flags |= (1 << 7);
+        for (File f : files) {
+            String l = f.getName().toLowerCase(java.util.Locale.US);
+            if (l.endsWith(".tgs")) info.animated = true;
+            if (l.endsWith(".webm")) info.video = true;
+        }
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
