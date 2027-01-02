@@ -373,11 +373,15 @@ public class HokaStickers {
                         if (thumb == null || thumb.location == null) continue;
                         String stem = thumb.location.volume_id
                                 + "_" + thumb.location.local_id;
-                        // Static emoji cell reads <volume>_<local>.jpg.
-                        // Seed it with transparent PNG bytes (decoder
-                        // sniffs content; JPEG would force white bg).
+                        // Static emoji cell reads <volume>_<local>.jpg;
+                        // seed same transparent WebP bytes, replace stale.
                         File jpg = new File(imgDir, stem + ".jpg");
-                        writePngThumb(file, jpg);
+                        if (file.getName().toLowerCase(java.util.Locale.US).endsWith(".webp")) {
+                            if (jpg.exists()) jpg.delete();
+                            linkOrCopy(file, jpg);
+                        } else {
+                            writeWebpThumb(file, jpg);
+                        }
                         File webp = new File(imgDir, stem + ".webp");
                         if (!webp.exists() || webp.length() == 0) {
                             if (file.getName().toLowerCase(java.util.Locale.US)
