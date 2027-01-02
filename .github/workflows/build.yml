@@ -226,6 +226,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Install emulator runtime libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse0 libgl1 libegl1
+
       - name: Run emulator test (API 35, google_apis, x86_64)
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -237,7 +240,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -memory 4096 -cores 4 -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -memory 4096 -cores 4 -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-audio -camera-back none -camera-front none
           disable-animations: true
           script: timeout 5400 bash v8-test.sh
 
