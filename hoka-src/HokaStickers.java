@@ -224,7 +224,7 @@ public class HokaStickers {
                     : premium ? "إيموجي آفا البريميوم" : "إيموجي هوكا";
         info.short_name = shortName;
         info.count = files.size();
-        info.hash = 8;
+        info.hash = 10;
         info.emojis = true;
         info.installed = true;
         boolean anyAnimated = false;
@@ -429,7 +429,7 @@ public class HokaStickers {
         info.access_hash = setId;
         info.title = title;
         info.short_name = shortName;
-        info.hash = 8;
+        info.hash = 10;
         info.emojis = emoji;
         info.installed = true;
         if (emoji) info.flags |= (1 << 5); // animated only for emoji packs
@@ -513,7 +513,7 @@ public class HokaStickers {
         info.title = "ملصقات هوكا";
         info.short_name = "hoka_arabic";
         info.count = STICKERS.length;
-        info.hash = 8;
+        info.hash = 10;
         info.installed = true;
         set.set = info;
 
@@ -926,7 +926,7 @@ public class HokaStickers {
         info.access_hash = setId;
         info.title = title;
         info.short_name = shortName;
-        info.hash = 8;
+        info.hash = 10;
         info.emojis = emoji;
         info.installed = true;
         if (emoji) info.flags |= (1 << 5); // animated only for emoji packs
