@@ -234,8 +234,13 @@ public final class HokaBridge {
     public static void startSync(Context ctx) {
         // Prewarm gift catalog + emoji packs off the UI thread so opening
         // gifts/panel never blocks (ANR fix).
-        HokaGiftCatalog.prewarm();
-        new Thread(HokaStickers::ensureEmojiPacksBuilt, "hoka-prewarm").start();
+        // Delayed prewarm: building packs/catalog at launch competed
+        // with first frames (Ava ANR 91% CPU). Panel/gifts build async
+        // on demand anyway; this just warms caches after settle.
+        HANDLER.postDelayed(() -> {
+            HokaGiftCatalog.prewarm();
+            new Thread(HokaStickers::ensureEmojiPacksBuilt, "hoka-prewarm").start();
+        }, 15000);
         registerNetworkCallback(ctx);
         syncNow(ctx);
         if (polling) return;
