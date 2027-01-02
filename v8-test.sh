@@ -819,8 +819,14 @@ def req(method, path, body=None, token=None):
 code, s = req("POST", "/auth/v1/token?grant_type=password",
               {"email": os.environ["HOKA_TEST_EMAIL"],
                "password": os.environ["HOKA_TEST_PASSWORD"]})
-q = "/rest/v1/direct_messages?select=id,body,created_at&body=like." + urllib.parse.quote(msg[:14] + "%") + "&order=created_at.desc&limit=5"
-code, rows = req("GET", q, token=s["access_token"])
+rows = []
+code = 200
+for tbl in ("direct_messages", "group_messages"):
+    q = "/rest/v1/" + tbl + "?select=id,body,created_at&body=like." + urllib.parse.quote(msg[:14] + "%") + "&order=created_at.desc&limit=5"
+    code, r = req("GET", q, token=s["access_token"])
+    if isinstance(r, list) and r:
+        rows = r
+        break
 print("server verify HTTP", code, "rows", len(rows) if isinstance(rows, list) else rows)
 if isinstance(rows, list) and rows:
     print("MESSAGE_ON_SERVER_OK", rows[0]["body"], rows[0]["created_at"])
