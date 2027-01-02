@@ -41,7 +41,7 @@ shot() {
   return 1
 }
 ensure_alive() {
-  pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
+  pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r'); [ -z "$pid" ] && sleep 5 && pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
   echo "ensure_alive $1 pid=$pid"
   if [ -z "$pid" ]; then
     timeout 15 "$REAL_ADB" logcat -d > "evidence/logcat-dead-$1.txt" || true
@@ -659,7 +659,7 @@ crawl_step() {
   sleep 3
   shot "evidence/crawl-$2.png" || true
   dump_ui "ui-crawl-$2.xml"
-  pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
+  pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r'); [ -z "$pid" ] && sleep 5 && pid=$(timeout 15 "$REAL_ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')
   if [ -n "$pid" ]; then
     echo "PASS $1 pid=$pid" >> evidence/button-coverage.txt
   else
