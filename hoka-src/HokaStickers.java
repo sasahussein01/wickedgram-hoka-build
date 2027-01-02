@@ -373,11 +373,11 @@ public class HokaStickers {
                         if (thumb == null || thumb.location == null) continue;
                         String stem = thumb.location.volume_id
                                 + "_" + thumb.location.local_id;
-                        // v9: JPEG thumbs composite on WHITE (Ava: white
-                        // background behind premium emoji). Delete stale
-                        // white thumbs; transparent WebP thumb only.
+                        // Static emoji cell reads <volume>_<local>.jpg.
+                        // Seed it with transparent PNG bytes (decoder
+                        // sniffs content; JPEG would force white bg).
                         File jpg = new File(imgDir, stem + ".jpg");
-                        if (jpg.exists()) jpg.delete();
+                        writePngThumb(file, jpg);
                         File webp = new File(imgDir, stem + ".webp");
                         if (!webp.exists() || webp.length() == 0) {
                             if (file.getName().toLowerCase(java.util.Locale.US)
@@ -1036,6 +1036,19 @@ public class HokaStickers {
         }
     }
 
+
+    private static void writePngThumb(File src, File dst) {
+        try {
+            android.graphics.Bitmap bmp =
+                    android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath());
+            if (bmp == null) return;
+            try (FileOutputStream out = new FileOutputStream(dst)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+            }
+        } catch (Exception e) {
+            Log.w(HokaApi.TAG, "Hoka png thumb failed", e);
+        }
+    }
 
     private static void writeWebpThumb(File src, File dst) {
         try {
