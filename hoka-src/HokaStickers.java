@@ -792,7 +792,7 @@ public class HokaStickers {
                 // v10: 28 remote packs; download 2 in parallel so every
                 // premium pack appears quickly instead of one-by-one.
                 java.util.concurrent.ExecutorService pool =
-                        java.util.concurrent.Executors.newFixedThreadPool(2);
+                        java.util.concurrent.Executors.newFixedThreadPool(1);
                 java.util.concurrent.atomic.AtomicInteger remaining =
                         new java.util.concurrent.atomic.AtomicInteger(missing.size());
                 for (org.json.JSONObject pack : missing) {
