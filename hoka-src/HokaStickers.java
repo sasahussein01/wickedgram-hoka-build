@@ -634,6 +634,33 @@ public class HokaStickers {
                         new TLRPC.TL_documentAttributeFilename();
                 fn.file_name = asset;
                 doc.attributes.add(fn);
+                // Thumb so the GIF grid is not blank white cells.
+                try {
+                    String thumbAsset = asset.replace(".mp4", "_thumb.jpg");
+                    File thumbFile = new File(dir, thumbAsset);
+                    if (!thumbFile.exists() || thumbFile.length() == 0) {
+                        try (InputStream in = ctx.getAssets().open("hoka_gifs/" + thumbAsset);
+                             FileOutputStream fos = new FileOutputStream(thumbFile)) {
+                            byte[] buf = new byte[16384]; int n;
+                            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                        }
+                    }
+                    TLRPC.TL_photoSize thumb = new TLRPC.TL_photoSize();
+                    thumb.type = "m"; thumb.w = video.w; thumb.h = video.h;
+                    thumb.size = (int) thumbFile.length();
+                    TLRPC.TL_fileLocationToBeDeprecated loc =
+                            new TLRPC.TL_fileLocationToBeDeprecated();
+                    loc.volume_id = doc.id; loc.local_id = 1;
+                    thumb.location = loc;
+                    doc.thumbs.add(thumb);
+                    for (int dirType : new int[]{FileLoader.MEDIA_DIR_IMAGE,
+                            FileLoader.MEDIA_DIR_CACHE}) {
+                        File imgDir = FileLoader.getDirectory(dirType);
+                        if (imgDir == null) continue;
+                        if (!imgDir.exists()) imgDir.mkdirs();
+                        linkOrCopy(thumbFile, new File(imgDir, doc.id + "_1.jpg"));
+                    }
+                } catch (Exception ignored) {}
                 copyToAttach(doc, file);
                 BY_ID.put(doc.id, doc);
                 out.add(doc);
