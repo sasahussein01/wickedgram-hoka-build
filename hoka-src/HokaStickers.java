@@ -227,7 +227,12 @@ public class HokaStickers {
         info.hash = 8;
         info.emojis = true;
         info.installed = true;
-        info.flags |= (1 << 5); // animated: tgs/webm must PLAY, not thumb
+        boolean anyAnimated = false;
+        for (String a : files.keySet()) {
+            String l = a.toLowerCase(java.util.Locale.US);
+            if (l.endsWith(".tgs") || l.endsWith(".webm")) { anyAnimated = true; break; }
+        }
+        if (anyAnimated) info.flags |= (1 << 5); // animated only for tgs/webm; webp packs are static thumbs
         set.set = info;
         TLRPC.TL_stickerPack pack = new TLRPC.TL_stickerPack();
         pack.emoticon = "😀";
